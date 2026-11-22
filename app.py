@@ -57,7 +57,8 @@ MODES = {
     "dialogue":      "Film dialogue (beta)",
 }
 FILES = {"mix.mp3", "vocals.mp3", "instrumental.mp3", "vocals.wav", "instrumental.wav", "forward.mp3", "clear_voice.mp3",
-         "mix.wav", "forward.wav", "lyrics.txt", "lyrics.srt"}
+         "mix.wav", "forward.wav", "lyrics.txt", "lyrics.srt", "original.mp3", "original_mix.mp3"}
+INPUT_AUDIO_RE = re.compile(r"^input\.(mp3|wav|m4a|flac|ogg|oga|opus|aac|wma|aiff|aif)$")
 
 RENDER_RE = re.compile(r"^r_[0-9a-f]{12}\.(mp3|flac)$")
 # Bump when the render chain changes: renders cached under an older version are made again once
@@ -680,13 +681,18 @@ def render_vocals(job_id, params):
         return info
 
 
+
+def _render_key(job_id, q):
+    """The r_<key> cache key `_render_q` writes: sha1 of the normalised params (incl. music_db)."""
+    if q.get("kind") == "whole" and q.get("source") == "forward":
+        q = dict(q, music_db=float(get_job(job_id).get("music_db", -15)))
+    return hashlib.sha1(json.dumps(q, sort_keys=True).encode()).hexdigest()[:12], q
+
+
 def _render_q(job_id, q):
     import soundfile as sf
     outdir = JOBS_DIR / job_id
-    job = get_job(job_id)
-    if q["kind"] == "whole" and q["source"] == "forward":
-        q["music_db"] = float(job.get("music_db", -15))  # a re-mix at a new level is a new render
-    key = hashlib.sha1(json.dumps(q, sort_keys=True).encode()).hexdigest()[:12]
+    key, q = _render_key(job_id, q)
     name = f"r_{key}.mp3"
     meta_p = outdir / f"r_{key}.json"
     if meta_p.is_file() and (outdir / name).is_file():
@@ -932,6 +938,301 @@ def api_render(job_id):
     except Exception as e:
         traceback.print_exc()
         return jsonify(error=f"{type(e).__name__}: {e}"), 500
+
+
+# ---------------------------------------------------------------- prepare all versions (Read, then sung)
+# One click queues Off + Short + Medium + Long (Reading only, current voice / Voice source)
+# as ordinary /api/render jobs, so the files land in the same r_<key> cache a normal click uses.
+PREPARE_LEVELS = (  # id, label, pacing value (empty = Off)
+    ("off", "Off", ""),
+    ("comma", "Short (comma)", "comma"),
+    ("medium", "Medium", "medium"),
+    ("stop", "Long (full stop)", "stop"),
+)
+_PREPARE = {}  # job_id -> {"thread": Thread, "data": dict, "sig": tuple}
+_PREPARE_LOCK = threading.Lock()
+
+
+def _render_q_for(params):
+    """The normalised param dict a POST /api/render would pass to `_render_q`."""
+    q = _norm_params(params)
+    if params.get("voice_engine") == "piper":
+        q = dict(q, engine="piper")
+    return q
+
+
+def _render_cached(job_id, params):
+    """Whether this request would be served from the existing render cache."""
+    q = _render_q_for(params)
+    key, q = _render_key(job_id, q)
+    outdir = JOBS_DIR / job_id
+    ok = (outdir / f"r_{key}.json").is_file() and (outdir / f"r_{key}.mp3").is_file()
+    return key, ok, q
+
+
+def prepare_requests(gender="male", voice_engine="auto", liaison=True, speed=1.0):
+    """The four /api/render bodies 'Prepare all versions' queues (current voice, Reading only)."""
+    speed = round(min(1.0, max(0.2, float(speed))), 2)
+    eng = voice_engine if voice_engine in ("auto", "edge", "piper") else "auto"
+    gender = "female" if gender == "female" else "male"
+    out = []
+    for pid, label, pace in PREPARE_LEVELS:
+        p = {"kind": "read", "speed": speed, "gender": gender, "read_only": True, "voice_engine": eng}
+        if pace:
+            p.update(pacing=pace, liaison=bool(liaison))
+        out.append({"id": pid, "label": label, "params": p})
+    return out
+
+
+def _prepare_opts(data):
+    data = data or {}
+    liaison = data.get("liaison", True)
+    if isinstance(liaison, str):
+        liaison = liaison.strip().lower() not in ("0", "false", "no", "off")
+    try:
+        speed = float(data.get("speed", 1.0))
+    except (TypeError, ValueError):
+        speed = 1.0
+    return (
+        "female" if data.get("gender") == "female" else "male",
+        data.get("voice_engine") if data.get("voice_engine") in ("auto", "edge", "piper") else "auto",
+        bool(liaison),
+        round(min(1.0, max(0.2, speed)), 2),
+    )
+
+
+def _prepare_sig(gender, voice_engine, liaison, speed):
+    return (gender, voice_engine, bool(liaison), round(float(speed), 2))
+
+
+def _prepare_path(job_id):
+    return JOBS_DIR / job_id / "prepare.json"
+
+
+def _prepare_load(job_id):
+    p = _prepare_path(job_id)
+    try:
+        if p.is_file():
+            return json.loads(p.read_text())
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _prepare_save(job_id, data):
+    p = _prepare_path(job_id)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(p)
+
+
+def _scan_prepare(job_id, gender, voice_engine, liaison, speed):
+    items = []
+    for spec in prepare_requests(gender, voice_engine, liaison, speed):
+        key, cached, _q = _render_cached(job_id, spec["params"])
+        items.append({"id": spec["id"], "label": spec["label"], "ready": cached,
+                      "file": f"r_{key}.mp3" if cached else None})
+    ready = sum(1 for x in items if x["ready"])
+    total = len(items)
+    return {
+        "items": items, "ready": ready, "total": total,
+        "gender": gender, "voice_engine": voice_engine, "liaison": liaison, "speed": speed,
+        "state": "done" if ready == total else "idle",
+        "message": (f"✓ All {total} ready" if ready == total else
+                    (f"{ready}/{total} ready" if ready else "")),
+    }
+
+
+def _live(job_id):
+    with _PREPARE_LOCK:
+        rec = _PREPARE.get(job_id)
+        if rec and rec["thread"].is_alive():
+            return rec
+    return None
+
+
+def _client_view(data):
+    out = json.loads(json.dumps(data))
+    for it in out.get("items") or []:
+        it.pop("params", None)
+        if it.get("status") == "ready":
+            it["ready"] = True
+    items = out.get("items") or []
+    out["ready"] = sum(1 for x in items if x.get("ready"))
+    out["total"] = out.get("total") or len(items)
+    return out
+
+
+def _public_prepare(job_id, gender, voice_engine, liaison, speed):
+    """Filesystem ticks for the current settings, plus live progress if it matches."""
+    scan = _scan_prepare(job_id, gender, voice_engine, liaison, speed)
+    sig = _prepare_sig(gender, voice_engine, liaison, speed)
+    rec = _live(job_id)
+    if rec and rec["sig"] == sig:
+        with _PREPARE_LOCK:
+            view = _client_view(rec["data"])
+        ready_ids = {x["id"] for x in scan["items"] if x["ready"]}
+        for it in view.get("items") or []:
+            if it["id"] in ready_ids:
+                it["ready"] = True
+                it["status"] = "ready"
+        view["ready"] = sum(1 for x in view["items"] if x.get("ready"))
+        return view
+    saved = _prepare_load(job_id)
+    saved_sig = tuple(saved.get("sig") or ()) if saved else ()
+    if saved and saved_sig == sig and saved.get("state") in ("done", "error"):
+        scan["state"] = saved["state"]
+        scan["message"] = saved.get("message") or scan["message"]
+        if saved["state"] == "error":
+            scan["error"] = saved.get("error")
+            err = {it["id"]: it for it in saved.get("items") or []}
+            for it in scan["items"]:
+                if err.get(it["id"], {}).get("status") == "error":
+                    it["error"] = err[it["id"]].get("error")
+                    it["status"] = "error"
+    return scan
+
+
+def _prepare_work(job_id, data):
+    try:
+        total = data["total"]
+        for it in data["items"]:
+            if it.get("status") == "ready" or it.get("ready"):
+                it["status"] = "ready"
+                it["ready"] = True
+                continue
+            it["status"] = "running"
+            done = sum(1 for x in data["items"] if x.get("status") == "ready")
+            data["current"] = it["id"]
+            data["done"] = done
+            data["ready"] = done
+            data["message"] = f"Preparing {done + 1}/{total}…"
+            data["state"] = "running"
+            _prepare_save(job_id, data)
+            key, cached, _q = _render_cached(job_id, it["params"])
+            if not cached:
+                info = render_vocals(job_id, it["params"])
+                it["file"] = info.get("file") or f"r_{key}.mp3"
+            else:
+                it["file"] = f"r_{key}.mp3"
+            it["status"] = "ready"
+            it["ready"] = True
+            data["done"] = sum(1 for x in data["items"] if x.get("status") == "ready")
+            data["ready"] = data["done"]
+            data["current"] = None
+            data["message"] = f"Preparing {data['done']}/{total}…"
+            _prepare_save(job_id, data)
+        data["state"] = "done"
+        data["current"] = None
+        data["message"] = f"✓ All {total} ready"
+        data["finished_at"] = int(time.time())
+        _prepare_save(job_id, data)
+    except Exception as e:
+        traceback.print_exc()
+        data["state"] = "error"
+        data["error"] = f"{type(e).__name__}: {e}"
+        data["message"] = f"Failed: {data['error']}"
+        cur = data.get("current")
+        for it in data["items"]:
+            if it["id"] == cur and it.get("status") == "running":
+                it["status"] = "error"
+                it["error"] = data["error"]
+        _prepare_save(job_id, data)
+
+
+def _start_prepare(job_id, gender, voice_engine, liaison, speed, resume=None):
+    rec = _live(job_id)
+    if rec:
+        return rec["data"], False
+    sig = _prepare_sig(gender, voice_engine, liaison, speed)
+    if resume is None:
+        items = []
+        for spec in prepare_requests(gender, voice_engine, liaison, speed):
+            key, cached, _q = _render_cached(job_id, spec["params"])
+            items.append({
+                "id": spec["id"], "label": spec["label"], "params": spec["params"],
+                "status": "ready" if cached else "pending",
+                "ready": cached, "file": f"r_{key}.mp3" if cached else None,
+            })
+        ready = sum(1 for x in items if x["ready"])
+        total = len(items)
+        data = {
+            "state": "done" if ready == total else "running",
+            "items": items, "total": total, "done": ready, "ready": ready,
+            "gender": gender, "voice_engine": voice_engine, "liaison": liaison, "speed": speed,
+            "sig": list(sig), "started_at": int(time.time()),
+            "message": (f"✓ All {total} ready" if ready == total
+                        else f"Preparing {ready + 1}/{total}…"),
+        }
+        if ready == total:
+            _prepare_save(job_id, data)
+            return data, False
+    else:
+        data = resume
+        data["state"] = "running"
+        data["error"] = None
+        for it in data["items"]:
+            if it.get("status") != "ready":
+                it["status"] = "pending"
+                it["ready"] = False
+        ready = sum(1 for x in data["items"] if x.get("status") == "ready")
+        data["done"] = data["ready"] = ready
+        data["message"] = f"Preparing {ready + 1}/{data['total']}…"
+    _prepare_save(job_id, data)
+    t = threading.Thread(target=_prepare_work, args=(job_id, data), daemon=True, name=f"prepare-{job_id}")
+    with _PREPARE_LOCK:
+        rec = _PREPARE.get(job_id)
+        if rec and rec["thread"].is_alive():
+            return rec["data"], False
+        _PREPARE[job_id] = {"thread": t, "data": data, "sig": sig}
+    t.start()
+    return data, True
+
+
+def _prepare_job_ok(job_id):
+    job = get_job(job_id)
+    d = JOBS_DIR / job_id
+    if not job or not (d / "vocals.wav").is_file():
+        return None, (jsonify(error="unknown job or audio not ready"), 404)
+    if not job.get("segments"):
+        return None, (jsonify(error="this view needs the lyrics; re-run the song with 'Write out the lyrics' on"), 409)
+    return job, None
+
+
+@app.get("/api/prepare/<job_id>")
+def api_prepare_get(job_id):
+    job, err = _prepare_job_ok(job_id)
+    if err:
+        return err
+    gender, eng, liaison, speed = _prepare_opts(request.args)
+    rec = _live(job_id)
+    saved = _prepare_load(job_id)
+    if saved and saved.get("state") == "running" and not rec:
+        sig = tuple(saved.get("sig") or ())
+        if sig == _prepare_sig(gender, eng, liaison, speed):
+            data, _started = _start_prepare(job_id, gender, eng, liaison, speed, resume=saved)
+            return jsonify(_client_view(data))
+    return jsonify(_public_prepare(job_id, gender, eng, liaison, speed))
+
+
+@app.post("/api/prepare/<job_id>")
+def api_prepare_post(job_id):
+    job, err = _prepare_job_ok(job_id)
+    if err:
+        return err
+    gender, eng, liaison, speed = _prepare_opts(request.get_json(silent=True) or {})
+    rec = _live(job_id)
+    if rec:
+        with _PREPARE_LOCK:
+            return jsonify(_client_view(rec["data"]))
+    saved = _prepare_load(job_id)
+    resume = None
+    if (saved and saved.get("state") == "running"
+            and tuple(saved.get("sig") or ()) == _prepare_sig(gender, eng, liaison, speed)):
+        resume = saved
+    data, _started = _start_prepare(job_id, gender, eng, liaison, speed, resume=resume)
+    return jsonify(_client_view(data))
+
 
 
 @app.post("/api/pron")
@@ -1321,9 +1622,89 @@ def api_vocab_csv():
                     headers={"Content-Disposition": "attachment; filename=vocabulary.csv"})
 
 
+
+# ---------------------------------------------------------------- original song at 100% (Normal speed)
+_ORIGINAL_LOCK = threading.Lock()
+
+
+def _extract_original_mp3(src, dest):
+    """Audio-only 320 kbps copy of the upload; no limiter, so the song is unchanged."""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-vn", *MP3_ARGS, str(dest)],
+                       capture_output=True)
+    if r.returncode != 0 or not dest.is_file() or dest.stat().st_size < 64:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError("could not encode the original song: " + r.stderr.decode(errors="ignore")[-400:])
+
+
+def _mix_stems_mp3(voc, inst, dest):
+    """Sum the vocal and instrumental stems at 100% (no voice-forward boost)."""
+    r = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(voc), "-i", str(inst),
+         "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0:duration=longest",
+         *MP3_ARGS, str(dest)],
+        capture_output=True)
+    if r.returncode != 0 or not dest.is_file() or dest.stat().st_size < 64:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError("could not mix the stems: " + r.stderr.decode(errors="ignore")[-400:])
+
+
+def ensure_original(job_id):
+    """A playable file of the full original song at 100%, for ▶ Normal speed.
+
+    Preference: the uploaded original (input.mp3 as-is; other formats transcoded once
+    to original.mp3); else mix.mp3 / mix.wav; else a one-time sum of the vocal and
+    instrumental stems cached as original_mix.mp3. Never falls back to vocals only.
+    """
+    outdir = JOBS_DIR / job_id
+    if not job_id.isalnum() or not outdir.is_dir():
+        raise FileNotFoundError("unknown job")
+    with _ORIGINAL_LOCK:
+        src = _input_file(outdir)
+        if src and src.is_file():
+            if src.suffix.lower() == ".mp3":
+                return {"file": src.name, "what": "original song", "source": "upload"}
+            dest = outdir / "original.mp3"
+            if not dest.is_file():
+                _extract_original_mp3(src, dest)
+            return {"file": "original.mp3", "what": "original song", "source": "upload"}
+        if (outdir / "mix.mp3").is_file():
+            return {"file": "mix.mp3", "what": "original song", "source": "mix"}
+        if (outdir / "mix.wav").is_file():
+            to_mp3(outdir / "mix.wav", outdir / "mix.mp3")
+            if (outdir / "mix.mp3").is_file():
+                return {"file": "mix.mp3", "what": "original song", "source": "mix"}
+        if (outdir / "original_mix.mp3").is_file():
+            return {"file": "original_mix.mp3", "what": "original song", "source": "stems"}
+        voc = outdir / "vocals.wav" if (outdir / "vocals.wav").is_file() else outdir / "vocals.mp3"
+        inst = outdir / "instrumental.wav" if (outdir / "instrumental.wav").is_file() else outdir / "instrumental.mp3"
+        if voc.is_file() and inst.is_file():
+            _mix_stems_mp3(voc, inst, outdir / "original_mix.mp3")
+            return {"file": "original_mix.mp3", "what": "original song", "source": "stems"}
+        raise FileNotFoundError("no original song or stems to mix")
+
+
+@app.get("/api/original/<job_id>")
+def api_original(job_id):
+    job = get_job(job_id)
+    if not job:
+        return jsonify(error="unknown job"), 404
+    try:
+        return jsonify(ensure_original(job_id))
+    except FileNotFoundError as e:
+        return jsonify(error=str(e)), 404
+    except RuntimeError as e:
+        return jsonify(error=str(e)), 500
+
+
 @app.get("/api/file/<job_id>/<name>")
 def get_file(job_id, name):
-    if (name not in FILES and not RENDER_RE.match(name)) or not job_id.isalnum():
+    if not job_id.isalnum():
+        abort(404)
+    allowed = name in FILES or bool(RENDER_RE.match(name))
+    if not allowed and INPUT_AUDIO_RE.match(name):
+        src = _input_file(JOBS_DIR / job_id)
+        allowed = bool(src and src.name == name)
+    if not allowed:
         abort(404)
     resp = send_from_directory(JOBS_DIR / job_id, name, as_attachment=request.args.get("download") == "1")
     resp.headers["Cache-Control"] = "no-cache"  # always revalidate (ETag), so a re-made file is never stale

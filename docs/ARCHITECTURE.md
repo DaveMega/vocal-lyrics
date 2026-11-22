@@ -80,7 +80,9 @@ offline_manifest.py       list of every downloadable model (used by scripts/prep
 | POST | `/api/remix/<id>` | new music level for voice-forward |
 | GET/POST | `/api/lyrics/<id>` | read / save edited lyrics |
 | POST | `/api/render/<id>` | JSON params (below) → render info + segments |
+| GET/POST | `/api/prepare/<id>` | queue or poll 'Prepare all versions' (Off + Short + Medium + Long, Reading only, current voice); same cache keys as `/api/render` |
 | POST | `/api/pron` | `{lang, words}` → silent-letter spans |
+| GET | `/api/original/<id>` | ensure + describe the original song at 100% (`input.mp3` / `original.mp3` / `mix.mp3` / `original_mix.mp3`) |
 | GET | `/api/file/<id>/<name>` | job files (`?download=1`) |
 | GET | `/api/reading/voices` | Reading view voices |
 | GET/POST | `/api/reading/<id>` | Reading view text (build / save) |
@@ -108,6 +110,7 @@ read: `gender`, `read_only`, `pacing` (`comma`|`medium`|`stop`; old `colon` → 
 | `lyrics.txt`, `lyrics.srt` | transcription | |
 | `alignment.json` | `ensure_alignment` | wav2vec2 word + letter timings |
 | `r_<key>.mp3/.flac/.json` | `_render_q` | cached renders; `<key>` = sha1 of the normalised params (incl. `v`) |
+| `prepare.json` | `api_prepare_*` | progress of a 'Prepare all versions' run; lets the page show progress again after a reload |
 | `tts_<h>.mp3` | read_aloud | edge-tts line at the default rate (`-10%`); `<h>` = sha1(voice, rate, text) |
 | `tts_m50_<h>.mp3` (…`m20/m30/m40`) | Natural slow voice | edge-tts at a native slower rate |
 | `tts_<h>.wb.json` | dictation | edge-tts WordBoundary timings |

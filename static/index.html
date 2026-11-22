@@ -78,11 +78,13 @@
   .tag.running { background:#3a3218; color:#ffd166; }
   #nowPlaying { font-size:13px; margin:2px 0 8px; color:var(--mut); }
   #nowPlaying b { color:var(--ok); } #nowPlaying .busy b { color:#ffd166; }
+  #prepareStatus.ok { color:var(--ok); }
   /* Simple view: only the options in daily use (hidden, not removed: "Show all options" brings them back).
      A hidden option that is the one in use for the open song stays visible (.on), so nothing disappears under you. */
   body.simple #modes button:not(.on):not([data-m="spoken"]) { display:none; }
   body.simple #kinds button:not(.on):not([data-k="read"]):not([data-k="spoken"]) { display:none; }
   body.simple #readingCard { display:none !important; }
+  body.simple #otherBox { display:none !important; }
   .viewTog { display:inline-flex; flex-direction:row; align-items:center; gap:5px; font-size:12px; color:var(--mut); font-weight:400;
              margin-left:10px; cursor:pointer; text-transform:none; letter-spacing:0; }
   .viewTog input { margin:0; }
@@ -282,6 +284,10 @@
       <div class="note hidden" id="pacingNote">Punctuation pacing: a mark is put after every word (e.g. "Ce, soir, je, lui, …") so the voice pauses by itself, at its natural quality — the words themselves are never stretched. <b>Short (comma)</b> ≈ 0.25 s between words; <b>Medium</b> ≈ 0.5 s (the same comma sound, only the silence is lengthened); <b>Long (full stop)</b> ≈ 1 s. Short and Medium make each word rise a little (like "…and then"); Long makes each word sound finished. Reading only; the speed buttons are hidden because they have no effect here.</div>
       <div class="note hidden" id="dictNote">Dictation: each word keeps the voice's natural speed and quality. 100% = normal reading; lower speeds add pauses between words (50% ≈ twice as long). Reading only.</div>
       <div class="note" id="voiceEngineNote">Online (Edge) uses Microsoft's free online neural voices (edge-tts): only the lyric text is sent, the first time; lines read before keep working offline, and with no internet the offline Piper voice (fr_FR-siwis / tom) reads new lines. Offline (Piper) never uses the internet. The speed buttons set the sung part<span id="slowSpeedNote" class="hidden"> and the reading voice</span><span id="dictSpeedNote" class="hidden"> (in Dictation: the pauses between words)</span>.</div>
+      <div class="row" id="prepareRow" style="margin-top:12px;align-items:center">
+        <button type="button" id="prepareAll" title="Make Short, Medium, Long and Off (Reading only) for this voice, in the background, so each one plays instantly later. Versions already made are skipped. Playback is not interrupted.">⬇ Prepare all versions</button>
+        <span class="note" id="prepareStatus" style="margin:0"></span>
+      </div>
     </div>
     <div class="row" id="normalRow" style="margin-top:14px;align-items:center">
       <button type="button" id="normalPlay" disabled title="Play the original song at 100%, with no slowing, no reading and no voice-forward. Lyrics stay in sync.">▶ Normal speed</button>
@@ -378,7 +384,7 @@ const TRACKS = {
   clear_voice:  ["🔊 Clear voice only (clarity-processed)", "clear_voice"],
 };
 const MAIN_FOR_MODE = {whole:"mix", vocals:"vocals", spoken:"vocals", instrumental:"instrumental", voice_forward:"forward", dialogue:"forward"};
-let studio = {kind:"slow", speed:100}, renderSeq = 0, renderTimer = null, stopAt = null, loop = null, curJob = null;
+let studio = {kind:"slow", speed:100}, renderSeq = 0, renderTimer = null, stopAt = null, loop = null, curJob = null, prepareTimer = null, prepareSeq = 0;
 
 const infoReady = fetch("/api/info").then(r=>r.json()).then(i=>{
   $("sys").textContent = `${i.platform} · Separation: ${i.device_label} · Lyrics: ${i.whisper_backend || "NOT INSTALLED"} on ${i.whisper_device || "-"} · ffmpeg: ${i.ffmpeg ? "ok" : "MISSING"}`;
@@ -506,7 +512,7 @@ $("main").addEventListener("playing", () => { startT = 0; });  // the saved spot
 $("main").addEventListener("pause", () => { if(curId) LS.set("vl.pos." + curId, $("main").currentTime); });
 
 function resetView(){
-  clearInterval(timer); clearTimeout(renderTimer); renderSeq++;
+  clearInterval(timer); clearTimeout(renderTimer); renderSeq++; clearTimeout(prepareTimer); prepareSeq++;
   const a = $("main"); a.pause(); a.onloadedmetadata = null; a.removeAttribute("src"); a.load();
   document.querySelectorAll("#others audio").forEach(x => x.pause());
   ["playCard","lyricsCard","studio","readingCard","progressCard","rerunRow"].forEach(c => $(c).classList.add("hidden"));
@@ -803,23 +809,19 @@ function playFrom(t){ const a = $("main"); a.currentTime = t; a.play(); }
 
 // ▶ Normal speed: the original song at 100%, no slowing / reading / voice-forward.
 // Lyrics use the original timings so karaoke stays in sync. Back to study (or any
-// speed / mode click) restores the previous study render.
+// speed / mode click) restores the previous study render. The file comes from
+// GET /api/original: the uploaded original if the job still has it, otherwise
+// mix.mp3, otherwise a one-time mix of the vocal + instrumental stems.
 let normalPlay = false, resumeWord = null, remixHiddenBeforeNormal = true;
-function hasOriginalTrack(j){
-  const o = (j && j.outputs) || [];
-  if(o.includes("mix")) return "mix.mp3";
-  if(o.includes("vocals")) return "vocals.mp3";
-  return null;
-}
+function canPlayOriginal(j){ return !!(j && j.id); }
 function currentWordIndex(){
   if(lastOn){ const m = /^w(\d+)_(\d+)$/.exec(lastOn); if(m) return [+m[1], +m[2]]; }
   if(typeof lastSeg === "number" && lastSeg >= 0) return [lastSeg, 0];
   return null;
 }
 function syncNormalBtn(){
-  const file = hasOriginalTrack(curJob || job);
   const on = !!normalPlay;
-  if($("normalPlay")){ $("normalPlay").disabled = !file; $("normalPlay").classList.toggle("on", on); }
+  if($("normalPlay")){ $("normalPlay").disabled = !canPlayOriginal(curJob || job); $("normalPlay").classList.toggle("on", on); }
   if($("backStudy")) $("backStudy").classList.toggle("hidden", !on);
   if($("normalNote")) $("normalNote").textContent = on
     ? "Playing the original at 100%. Use Back to study, or click a speed or mode, to return."
@@ -832,23 +834,34 @@ function leaveNormal(){
   if($("remixRow")) $("remixRow").classList.toggle("hidden", remixHiddenBeforeNormal);
   syncNormalBtn();
 }
-function playNormal(){
+async function playNormal(){
   const j = curJob || job;
-  const file = hasOriginalTrack(j);
-  if(!j || !file) return;
+  if(!j || !canPlayOriginal(j)) return;
   const wr = currentWordIndex();
-  const a = $("main"), wasPlaying = !a.paused;
+  const a = $("main");
   renderSeq++; clearTimeout(renderTimer); setPending(null);
   remixHiddenBeforeNormal = $("remixRow").classList.contains("hidden");
   $("remixRow").classList.add("hidden");
   normalPlay = true; syncNormalBtn();
   loop = null; stopAt = null;
   if(hasLyrics(j)) showLyrics(j.id, j, j.segments);
-  const what = file === "mix.mp3" ? "original song" : "original vocals";
-  setMain(f(j.id, file, 0, j.forward_version || j.created), {speed:100, what});
+  $("studioInfo").innerHTML = '<span class="busy">Loading the original song…</span>';
+  let info;
+  try {
+    const r = await fetch("/api/original/" + j.id);
+    info = await r.json();
+    if(!r.ok) throw new Error(info.error || r.statusText);
+  } catch(e){
+    normalPlay = false; syncNormalBtn();
+    $("studioInfo").innerHTML = `<span class="err">Could not play the original song: ${e.message}</span>`;
+    return;
+  }
+  if(!normalPlay) return;  // Back to study (or another click) while loading
+  const file = info.file, what = info.what || "original song";
+  setMain(f(j.id, file, 0, file + "-" + (j.forward_version || j.created)), {speed:100, what});
   $("mainTitle").textContent = "▶ Normal speed · " + what;
-  $("dls").innerHTML = `<a class="btn" href="${f(j.id, file, 1)}">Download the original (${file === "mix.mp3" ? "song" : "vocals"})</a>`;
-  $("studioInfo").textContent = "Original track at 100% (no slowing, no reading, no voice-forward). Karaoke uses the original timings.";
+  $("dls").innerHTML = `<a class="btn" href="${f(j.id, file, 1)}">Download the original song</a>`;
+  $("studioInfo").textContent = "Original song at 100% (no slowing, no reading, no voice-forward). Karaoke uses the original timings.";
   a.onloadedmetadata = () => {
     if(wr){ const w = (((j.segments || [])[wr[0]] || {}).words || [])[wr[1]]; if(w) a.currentTime = Math.max(0, w.s - 0.06); }
     a.play(); a.onloadedmetadata = null;
@@ -981,6 +994,7 @@ function syncControls(){
   $("wholeCtl").classList.toggle("hidden", studio.kind !== "whole");
   $("spokenOnly").classList.toggle("hidden", studio.kind !== "spoken");
   syncSpeedVisibility();
+  refreshPrepare();
 }
 function params(){
   return {kind: studio.kind, speed: studio.speed/100, gap_ms: +$("gap").value, pause_ms: +$("pause").value,
@@ -988,6 +1002,62 @@ function params(){
           dictation: $("dictation").checked, liaison: $("liaison").checked, slow_voice: $("slowVoice").checked && !$("dictation").checked && !$("pacing").value,
           pacing: $("pacing").value || undefined, source: $("source").value, voice_engine: $("voiceEngine").value};
 }
+
+const PACING_LABELS = {"":"Off", comma:"Short (comma)", medium:"Medium", stop:"Long (full stop)"};
+function prepareBody(){
+  return {gender: $("gender").value, voice_engine: $("voiceEngine").value,
+          liaison: $("liaison").checked, speed: studio.speed/100};
+}
+function paintPrepare(j){
+  const ready = new Set((j.items || []).filter(x => x.ready).map(x => x.id === "off" ? "" : x.id));
+  [...$("pacing").options].forEach(o => { o.textContent = PACING_LABELS[o.value] + (ready.has(o.value) ? " ✓" : ""); });
+  const st = $("prepareStatus"), btn = $("prepareAll");
+  st.classList.remove("ok", "err", "busy");
+  if(j.state === "running"){
+    st.classList.add("busy"); st.innerHTML = `<span class="busy">${j.message || "Preparing…"}</span>`;
+    btn.disabled = true;
+  } else if(j.state === "error"){
+    st.classList.add("err"); st.innerHTML = `<span class="err">${j.message || "Prepare failed"}</span>`;
+    btn.disabled = false;
+  } else if(j.state === "done" || (j.ready && j.ready === j.total && j.total)){
+    st.classList.add("ok"); st.textContent = j.message || ("✓ All " + j.total + " ready");
+    btn.disabled = false;
+  } else {
+    st.textContent = j.message || "";
+    btn.disabled = false;
+  }
+}
+function pollPrepare(){
+  if(!curJob || studio.kind !== "read") return;
+  const seq = ++prepareSeq, id = curJob.id;
+  const q = new URLSearchParams({gender: $("gender").value, voice_engine: $("voiceEngine").value,
+    liaison: $("liaison").checked ? "1" : "0", speed: String(studio.speed/100)});
+  fetch("/api/prepare/" + id + "?" + q).then(r => r.json()).then(j => {
+    if(seq !== prepareSeq || !curJob || curJob.id !== id) return;
+    if(j.error && !j.items) return;
+    paintPrepare(j);
+    if(j.state === "running"){ clearTimeout(prepareTimer); prepareTimer = setTimeout(pollPrepare, 1000); }
+  }).catch(() => {});
+}
+function refreshPrepare(){
+  clearTimeout(prepareTimer);
+  if(studio.kind === "read" && curJob){ prepareTimer = setTimeout(pollPrepare, 200); }
+}
+function startPrepare(){
+  if(!curJob || studio.kind !== "read") return;
+  $("prepareAll").disabled = true;
+  $("prepareStatus").classList.remove("ok", "err");
+  $("prepareStatus").innerHTML = '<span class="busy">Preparing…</span>';
+  const id = curJob.id;
+  fetch("/api/prepare/" + id, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(prepareBody())})
+    .then(r => r.json()).then(j => {
+      if(!curJob || curJob.id !== id) return;
+      if(j.error && !j.items){ $("prepareAll").disabled = false; $("prepareStatus").innerHTML = `<span class="err">${j.error}</span>`; return; }
+      paintPrepare(j);
+      if(j.state === "running"){ clearTimeout(prepareTimer); prepareTimer = setTimeout(pollPrepare, 1000); }
+    }).catch(e => { if(curJob && curJob.id === id){ $("prepareAll").disabled = false; $("prepareStatus").innerHTML = `<span class="err">${e.message}</span>`; } });
+}
+
 function render(now){
   if(normalPlay) leaveNormal();
   clearTimeout(renderTimer);
@@ -1040,6 +1110,7 @@ function applyRender(r){
                 isSp ? "Intonation: " + (r.intonation_engine || "off") : null, r.voice_forward_note,
                 r.duration ? "Length " + ts(r.duration) : null, r.cached ? "cached" : (r.render_seconds !== undefined ? `rendered in ${r.render_seconds}s` : null)]);
   $("studioInfo").textContent = bits.filter(Boolean).join(" · ");
+  if(p.kind === "read") refreshPrepare();
 }
 document.querySelectorAll("#kinds button").forEach(b => b.onclick = () => {
   studio.kind = b.dataset.k;
@@ -1066,8 +1137,10 @@ function syncDictation(){
 ["bed","gender","readOnly","source","dictation","liaison","slowVoice","pacing","voiceEngine"].forEach(k => $(k).onchange = () => {
   if(k === "readOnly" && !$("readOnly").checked){ $("dictation").checked = false; $("pacing").value = ""; }
   if(["dictation","readOnly","slowVoice","pacing"].includes(k)) syncDictation();
+  if(["gender","voiceEngine","liaison"].includes(k)) refreshPrepare();
   render(true);
 });
+$("prepareAll").onclick = ev => { ev.preventDefault(); startPrepare(); };
 
 // ---------------- experimental Reading view (own player; does not drive #main)
 let rJob = null, rWords = [], rSpeakSeq = 0, rSpeedTimer = null, rDirty = false;

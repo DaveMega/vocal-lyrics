@@ -27,12 +27,13 @@ measurements behind each choice; [DECISIONS.md](DECISIONS.md) has the history.
 | **Vocal study → Spoken / Reading** | like word-separated + held notes shortened; optional intonation (PSOLA) and music bed | `vocal_tools.spoken_reading` |
 | **Read, then sung** | a neural voice reads each line, then the singer sings it (slowed). *Reading only* drops the singing | `read_aloud.read_then_sung` |
 | **… Punctuation pacing** ⭐ | dropdown *Off / Short (comma) / Medium / Long (full stop)*: a mark after every word so the voice pauses by itself; words are never stretched (Ahmad's favourite). Medium uses the comma sound and lengthens only the silence to ≈ 0.5 s. Turns on Reading only; the speed buttons and Fine slider are hidden (they have no effect). Old 'colon' settings become Medium | `punct_pacing.py` |
+| **… Prepare all versions** | ⬇ button in *Read, then sung*: one click queues *Short*, *Medium*, *Long* and *Off* (plain Reading only) for the current voice and Voice source, in the background, without interrupting playback. Already-cached versions are skipped; later clicks play instantly from the same `r_<key>` cache a normal click uses. Progress (`Preparing 2/4…`, then `✓ All 4 ready`) is stored on the server and comes back after a page reload; a ✓ appears on each ready dropdown option | `POST/GET /api/prepare/<id>`, `prepare_requests`, `#prepareAll` |
 | **… Voice source** | *Online (Edge)* (default: Microsoft neural voices; with no internet, new lines are read by Piper) or *Offline (Piper)* (local voice, fr_FR-siwis female / fr_FR-tom male) | `render_vocals`, `offline_voice.py`, `#voiceEngine` |
 | **… Male / female voice** | *Reading voice* dropdown | `read_aloud.VOICES`, `offline_voice.VOICES` |
 | **… Keep liaisons together** | on by default with pacing/dictation (les‿amis stays one unit) | `dictation.units()` |
 | **… Natural slow voice** (opt-in, rejected by Ahmad) | 🐢 checkbox: native slower voice + PSOLA for the rest | `read_aloud.native_rate_for`, `speech_stretch` |
 | **… Dictation (word by word)** (opt-in, rejected by Ahmad) | checkbox: cut at word boundaries + gaps | `dictation.py` |
-| **▶ Normal speed** | one click plays the original song at 100 % (no slowing / reading / voice-forward), lyrics in sync; *↩ Back to study* returns | `index.html` (`normalPlay`, `leaveNormal`) |
+| **▶ Normal speed** | one click plays the **original song** at 100 % (no slowing / reading / voice-forward), lyrics in sync; *↩ Back to study* returns. Uses the uploaded original if the job still has it (`input.mp3` as-is; other formats transcoded once to `original.mp3`); otherwise `mix.mp3`; otherwise a one-time mix of the vocal and instrumental stems cached as `original_mix.mp3`. Never falls back to vocals only | `GET /api/original/<id>`, `ensure_original`, `index.html` (`playNormal`) |
 
 ## Lyrics window
 
@@ -48,7 +49,7 @@ measurements behind each choice; [DECISIONS.md](DECISIONS.md) has the history.
 
 | Feature | How to use it | Code |
 |---|---|---|
-| **Simple view** (on by default) | the *Simple view* tick next to *2. Mode* shows only what Ahmad uses: mode *Spoken / Reading*; Speed & style *Read, then sung* and *Spoken / Reading*; *▶ Normal speed*. The other modes and cards and the whole Reading view are **hidden, not removed**. *Show all options* (next to *2. Mode* and *Speed & style*) brings everything back; the choice is saved in the browser (`vl.simpleView`). A song saved in a hidden mode still opens and plays, and the card it uses stays visible while it is selected | `index.html` (`body.simple` CSS, `applySimpleView()`, `setSimpleView()`) |
+| **Simple view** (on by default) | the *Simple view* tick next to *2. Mode* shows only what Ahmad uses: mode *Spoken / Reading*; Speed & style *Read, then sung* and *Spoken / Reading*; *▶ Normal speed*. The other modes and cards, the *Other tracks (original speed)* section, and the whole Reading view are **hidden, not removed**. *Show all options* (next to *2. Mode* and *Speed & style*) brings everything back; the choice is saved in the browser (`vl.simpleView`). A song saved in a hidden mode still opens and plays, and the card it uses stays visible while it is selected | `index.html` (`body.simple` CSS, `applySimpleView()`, `setSimpleView()`) |
 
 ## Experimental Reading view
 
