@@ -204,9 +204,9 @@ Pick **Vocals only** or **Spoken / Reading**. When the job is done, a **Vocal st
    - The karaoke highlight follows each word in the new timing.
 
 8. **Punctuation pacing** (Read, then sung › *Punctuation pacing* dropdown, off by default; it turns on *Reading only*), in `punct_pacing.py`. A punctuation mark is put after every word, so the voice **pauses by itself**, the way a person dictating does: "Ce, soir, je, lui, dirai, que, les‿amis, arrivent." Nothing is cut or stretched; the audio is exactly what the voice says.
-   - Choices: **Comma**, **Colon/semicolon** (a colon is used), **Full stop**. Measured pauses between words (fr-FR-HenriNeural, rate −10 %): comma ≈ 0.26 s, colon/semicolon ≈ 0.22 s, full stop ≈ 0.97 s (female voice: 0.31 / 0.32 / 0.96 s). The test line takes 4.1 s normally, 7.2 s with commas, 6.8 s with colons, 16.2 s with full stops.
-   - Repeated marks (", , ", ",,,", ". . "), "…", dashes and line breaks give **no** longer pause: the voice service collapses them (a line break acts like a full stop). So there are really two pause lengths: short (comma, colon, semicolon) and long (full stop).
-   - Intonation: with commas/colons each word rises a little ("…and then"); with full stops each word sounds finished (falling). The voice also says short words a little more fully before a mark (de, je, ses: about 0.3 s instead of 0.12–0.15 s), as a person does when dictating. Long words keep their normal length.
+   - Choices: **Short (comma)**, **Medium**, **Long (full stop)**. Measured pauses between words (fr-FR-HenriNeural, rate −10 %): Short ≈ 0.26 s, Medium ≈ 0.52 s (same comma intonation, only the silence is lengthened), Long ≈ 0.97 s (female voice Short/Long: 0.31 / 0.96 s). The old Colon/semicolon choice sounded like Short and was replaced by Medium.
+   - Repeated marks (", , ", ",,,", ". . "), "…", dashes and line breaks give **no** longer pause: the voice service collapses them (a line break acts like a full stop). So the voice itself has two pause lengths: short (comma) and long (full stop). Medium is the short one with a longer silence inserted in the gap.
+   - Intonation: with Short and Medium (comma) each word rises a little ("…and then"); with Long (full stop) each word sounds finished (falling). The voice also says short words a little more fully before a mark (de, je, ses: about 0.3 s instead of 0.12–0.15 s), as a person does when dictating. Long words keep their normal length; Medium does not change them.
    - **Keep liaisons together** (on by default) keeps *dans‿une, les‿amis, est‿arrivé* in one piece, without a mark between them.
    - The speed buttons do not change this reading. The karaoke highlight comes from the voice's own word timings (WordBoundary events). The first read of each line needs internet; it is cached (`tts_pp_<id>.mp3`).
 
@@ -245,7 +245,7 @@ Add one line to `languages.py`, for example `("sv", "Swedish"),`, and restart. A
 | `vocal_tools.py` | Rubber Band R3 centre-focus / mid-channel WSOLA slow-down, word-separated and Spoken / Reading v2 phrase renderer, PSOLA/WORLD intonation |
 | `read_aloud.py` | Read, then sung: edge-tts neural reading of each line plus the slowed sung line |
 | `dictation.py` | Read, then sung › Dictation: word-by-word reading with pauses, no stretching |
-| `punct_pacing.py` | Read, then sung › Punctuation pacing: a comma / colon / full stop after every word, the voice pauses itself |
+| `punct_pacing.py` | Read, then sung › Punctuation pacing: Short (comma) / Medium / Long (full stop) after every word, the voice pauses itself |
 | `align.py` | wav2vec2 forced alignment (word and letter timings) |
 | `languages.py` | Language list; add a line to extend it |
 | `static/index.html` | The page (My songs, upload, speed and style, player, synced lyrics window and editor) |

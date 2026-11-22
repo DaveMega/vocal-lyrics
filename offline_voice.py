@@ -19,8 +19,8 @@ French test line as punct_pacing.py, a lyric line from a personal test song, not
   * "word. word." with a lower-case word after the full stop is read by espeak as an abbreviation
     (no sentence break, 2.45 s for 11 words), so for Full stop every piece is capitalised: each word
     then becomes its own sentence with a falling, finished tone.
-  * To match the pauses Ahmad liked with the online voice (comma ~0.28 s, colon ~0.27 s, full stop
-    ~0.96 s; average of Henri/Denise), silence is added *inside the voice's own pause* at each mark:
+  * To match the pauses Ahmad liked with the online voice (Short/comma ~0.28 s, Medium ~0.52 s,
+    Long/full stop ~0.96 s; average of Henri/Denise), silence is added *inside the voice's own pause* at each mark:
     at the quietest 5 ms of the pause (it must be below -40 dB, otherwise nothing is added, so a
     word is never cut), snapped to a zero crossing.  No sample of speech is stretched or removed.
 Word timings come from Piper's phoneme alignments (the model is patched in memory; needs the
@@ -57,7 +57,7 @@ LICENSES = {
     "es_ES-davefx-medium": "see MODEL_CARD",
 }
 # target pause between words (s): the online voice's measured pauses (Henri / Denise average)
-PAUSE_TARGET = {"comma": 0.28, "colon": 0.27, "stop": 0.96}
+PAUSE_TARGET = {"comma": 0.28, "medium": 0.52, "stop": 0.96}  # colon (removed) maps to medium
 BASE_LENGTH = 1.0 / 0.9   # the online voice reads at -10 %; Piper at length_scale 1.11 is the same pace
 SIL_DB = -40.0            # a pause must be at least this quiet (relative to the line's peak) to be lengthened
 PUNCT = set(",.;:!?…")
@@ -197,14 +197,48 @@ def _db_frames(y, sr, hop=0.005):
     return db - db.max(), h
 
 
-def _lengthen_pauses(y, sr, cands, target):
+def _loop_silence(y, c, n, sr):
+    """n samples of the existing pause around c, looped, so the floor matches the voice (no clicks).
+    Only quiet samples are used, so a cut near a word never loops speech."""
+    if n <= 0:
+        return np.zeros(0, np.float32)
+    c = int(np.clip(c, 0, max(0, len(y) - 1)))
+    thr = max(1e-4, 0.01 * (float(np.max(np.abs(y))) + 1e-12))
+    a = b = c
+    while a > 0 and abs(y[a - 1]) <= thr:
+        a -= 1
+    while b < len(y) and abs(y[b]) <= thr:
+        b += 1
+    src = y[a:b]
+    if len(src) < 8:
+        return np.zeros(n, np.float32)
+    zc = np.where(np.diff(np.signbit(src)))[0]
+    if len(zc) >= 2:
+        src = src[zc[0] + 1:zc[-1] + 1]
+    if len(src) < 8:
+        # truly quiet (digital zero) has no zero crossing: just use the quiet run
+        src = y[a:b]
+    if len(src) < 8:
+        return np.zeros(n, np.float32)
+    out = np.tile(src, int(np.ceil(n / len(src))))[:n].astype(np.float32)
+    k = min(int(0.002 * sr), max(1, n // 8))
+    if k >= 2:
+        r = np.linspace(0, 1, k, dtype=np.float32)
+        out[:k] *= r
+        out[-k:] *= r[::-1]
+    return out
+
+
+def _lengthen_pauses(y, sr, cands, target, pad=None):
     """Insert silence at each candidate pause (sample range) so the silent run is `target` seconds.
+    `pad(c, n)` returns n samples to insert at c (default: zeros).  Never touches speech.
     Returns (new audio, [(pos, n_inserted)], [measured natural pause s], skipped count)."""
     db, h = _db_frames(y, sr)
     ins, natural, skipped, runs = [], [], 0, []
-    pad = int(0.03 * sr)  # the alignment is frame-accurate (~12 ms); look a little around the mark
+    look = int(0.03 * sr)  # the alignment is frame-accurate (~12 ms); look a little around the mark
     for a, b in sorted(cands):
-        a, b = max(0, a - pad), b + pad
+        a0, b0 = a, b
+        a, b = max(0, a - look), b + look
         fa, fb = max(0, a // h), min(len(db) - 1, max(a // h, b // h))
         if fb < fa:
             continue
@@ -222,11 +256,17 @@ def _lengthen_pauses(y, sr, cands, target):
             continue
         runs.append((i, j))
         sil = (j - i + 1) * h / sr
+        # Medium (pad set): the official pause is the WordBoundary gap, which is a little
+        # longer than the tight energy run.  Comma/stop (zeros) keep the old energy length.
+        if pad is not None and b0 > a0:
+            sil = max(sil, (b0 - a0) / sr)
         natural.append(sil)
         add = int(round((target - sil) * sr))
         if add <= 0:
             continue
-        c = k * h + h // 2
+        # zeros (comma/stop, pad is None): keep the old cut (quietest frame) so their cache stays valid.
+        # looped room tone (Medium): cut in the middle of the silent run, never next to a word.
+        c = ((i + j + 1) * h) // 2 if pad is not None else (k * h + h // 2)
         w = max(1, int(0.002 * sr))   # snap to the zero crossing nearest the centre (+-2 ms)
         seg = y[max(0, c - w):c + w]
         zc = np.where(np.diff(np.signbit(seg)))[0]
@@ -237,7 +277,10 @@ def _lengthen_pauses(y, sr, cands, target):
         return y, [], natural, skipped
     parts, last = [], 0
     for c, n in sorted(ins):
-        parts += [y[last:c], np.zeros(n, np.float32)]
+        chunk = pad(c, n) if pad else np.zeros(n, np.float32)
+        if chunk is None or len(chunk) != n:
+            chunk = np.zeros(n, np.float32)
+        parts += [y[last:c], np.asarray(chunk, np.float32)]
         last = c
     parts.append(y[last:])
     return np.concatenate(parts), sorted(ins), natural, skipped
@@ -256,9 +299,10 @@ def _written_words(text):
     return out
 
 
-def render(key, text, length_scale=BASE_LENGTH, pause=None):
+def render(key, text, length_scale=BASE_LENGTH, pause=None, loop_silence=False):
     """Synthesise `text` -> (audio, sr, word boundaries [{w,s,e}], stats).
-    pause: target seconds between words at every mark (Punctuation pacing) or None."""
+    pause: target seconds between words at every mark (Punctuation pacing) or None.
+    loop_silence: for Medium, fill the added gap with the existing pause (not digital zero)."""
     import reading
     chunks, sr = _synth(key, text, length_scale)
     ys, spans, joins, pos = [], [], [], 0
@@ -274,7 +318,8 @@ def render(key, text, length_scale=BASE_LENGTH, pause=None):
     if pause:
         cands = [(s, e) for ph, s, e in spans if ph in PUNCT and e < len(y) - int(0.05 * sr)]
         cands += [(max(0, j - int(0.25 * sr)), j + int(0.25 * sr)) for j in joins]
-        y, ins, natural, skipped = _lengthen_pauses(y, sr, cands, pause)
+        pad = (lambda c, n, y=y, sr=sr: _loop_silence(y, c, n, sr)) if loop_silence else None
+        y, ins, natural, skipped = _lengthen_pauses(y, sr, cands, pause, pad=pad)
         stats.update(pauses=len(cands), lengthened=len(ins), skipped=skipped,
                      natural_pause_median=round(float(np.median(natural)), 3) if natural else None,
                      target_pause=pause)
@@ -295,15 +340,19 @@ def paced_text(text, level):
     return re.sub(r"(^|\.\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), text)
 
 
-def synth_boundaries(texts, key, cache_dir, length_scale=BASE_LENGTH, pause=None, tag="pip"):
+def synth_boundaries(texts, key, cache_dir, length_scale=BASE_LENGTH, pause=None, tag="pip", loop_silence=False):
     """[(wav path, boundaries)] for each text, cached as tts_<tag>_<hash>.wav / .wb.json."""
     out = []
     for text in texts:
-        h = hashlib.sha1(f"{tag}|v{VERSION}|{key}|{length_scale:.4f}|{pause}|{text}".encode()).hexdigest()[:12]
+        # loop_silence is in the hash so Medium does not reuse a zeros-filled file at the same target
+        h = hashlib.sha1(
+            (f"{tag}|v{VERSION}|{key}|{length_scale:.4f}|{pause}|loop2|{text}" if loop_silence
+             else f"{tag}|v{VERSION}|{key}|{length_scale:.4f}|{pause}|{text}")
+        .encode()).hexdigest()[:12]
         p = os.path.join(cache_dir, f"tts_{tag}_{h}.wav")
         j = os.path.join(cache_dir, f"tts_{tag}_{h}.wb.json")
         if not (os.path.isfile(p) and os.path.isfile(j)):
-            y, sr, wb, stats = render(key, text, length_scale, pause)
+            y, sr, wb, stats = render(key, text, length_scale, pause, loop_silence=loop_silence)
             sf.write(p, y, sr, subtype="FLOAT")
             with open(j, "w") as f:
                 json.dump({"wb": wb, "stats": stats}, f, ensure_ascii=False)

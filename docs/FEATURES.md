@@ -26,7 +26,7 @@ measurements behind each choice; [DECISIONS.md](DECISIONS.md) has the history.
 | **Vocal study → Word-separated** | slowed + pauses only where the singer really pauses | `vocal_tools.word_separated` |
 | **Vocal study → Spoken / Reading** | like word-separated + held notes shortened; optional intonation (PSOLA) and music bed | `vocal_tools.spoken_reading` |
 | **Read, then sung** | a neural voice reads each line, then the singer sings it (slowed). *Reading only* drops the singing | `read_aloud.read_then_sung` |
-| **… Punctuation pacing** ⭐ | dropdown *Off / Comma / Colon-semicolon / Full stop*: a mark after every word so the voice pauses by itself, nothing stretched (Ahmad's favourite). Turns on Reading only; speed buttons don't apply | `punct_pacing.py` |
+| **… Punctuation pacing** ⭐ | dropdown *Off / Short (comma) / Medium / Long (full stop)*: a mark after every word so the voice pauses by itself; words are never stretched (Ahmad's favourite). Medium uses the comma sound and lengthens only the silence to ≈ 0.5 s. Turns on Reading only; the speed buttons and Fine slider are hidden (they have no effect). Old 'colon' settings become Medium | `punct_pacing.py` |
 | **… Voice source** | *Online (Edge)* (default: Microsoft neural voices; with no internet, new lines are read by Piper) or *Offline (Piper)* (local voice, fr_FR-siwis female / fr_FR-tom male) | `render_vocals`, `offline_voice.py`, `#voiceEngine` |
 | **… Male / female voice** | *Reading voice* dropdown | `read_aloud.VOICES`, `offline_voice.VOICES` |
 | **… Keep liaisons together** | on by default with pacing/dictation (les‿amis stays one unit) | `dictation.units()` |

@@ -612,9 +612,14 @@ def _norm_params(p):
     if kind == "read":
         q.update(gender="female" if p.get("gender") == "female" else "male",
                  read_only=bool(p.get("read_only", False)))
-        if p.get("pacing") in ("comma", "colon", "stop"):  # Punctuation pacing (reading only, no stretching;
+        pace = {"colon": "medium"}.get(p.get("pacing"), p.get("pacing"))  # old 'colon' settings -> Medium
+        if pace in ("comma", "medium", "stop"):  # Punctuation pacing (reading only, no stretching;
             # the speed does not change the reading, so it is not part of the cache key)
-            q.update(read_only=True, pacing=p["pacing"], liaison=bool(p.get("liaison", True)), speed=1.0)
+            q.update(read_only=True, pacing=pace, liaison=bool(p.get("liaison", True)), speed=1.0)
+            if pace == "medium":
+                # only Medium is new; comma and full-stop renders keep their existing keys
+                import punct_pacing as pp
+                q["pv"] = pp.PACING_VERSION
         elif p.get("dictation"):  # word by word, natural words + gaps (reading only); absent = old behaviour
             q.update(read_only=True, dictation=True, liaison=bool(p.get("liaison", True)))
         elif p.get("slow_voice") and q["speed"] < 0.995:  # Natural slow voice; absent = old behaviour
@@ -685,7 +690,18 @@ def _render_q(job_id, q):
     name = f"r_{key}.mp3"
     meta_p = outdir / f"r_{key}.json"
     if meta_p.is_file() and (outdir / name).is_file():
-        return dict(json.loads(meta_p.read_text()), cached=True)
+        info = dict(json.loads(meta_p.read_text()), cached=True)
+        # refresh the label if a later rename happened (e.g. Comma -> Short (comma)); audio is reused
+        pace = (info.get("params") or q).get("pacing") or info.get("pacing")
+        if pace:
+            import punct_pacing as pp
+            try:
+                pace = pp.norm_level(pace)
+                info["pacing"] = pace
+                info["pacing_label"] = pp.LEVELS[pace][0]
+            except ValueError:
+                pass
+        return info
     _drop_old_renders(outdir)
     al = ensure_alignment(job_id)
     segs = al["segments"]

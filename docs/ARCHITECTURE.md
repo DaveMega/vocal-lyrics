@@ -94,7 +94,7 @@ offline_manifest.py       list of every downloadable model (used by scripts/prep
 
 **Render parameters** (`_norm_params`): `kind` = `slow` | `words` | `spoken` | `read` | `whole`; `speed` 0.2–1.0;
 words/spoken: `gap_ms`, `pause_ms`, `intonation`, `bed`; whole: `source` = `mix` | `poem` | `forward` | `instrumental`;
-read: `gender`, `read_only`, `pacing` (`comma`|`colon`|`stop`), `dictation`, `liaison`, `slow_voice`,
+read: `gender`, `read_only`, `pacing` (`comma`|`medium`|`stop`; old `colon` → `medium`), `dictation`, `liaison`, `slow_voice`,
 `voice_engine` (`auto` default | `edge` | `piper`).
 
 ## Job folder layout (`jobs/<12-hex id>/`)

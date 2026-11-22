@@ -234,11 +234,13 @@
       <button data-k="spoken" class="stem">📖 Spoken / Reading<small>also shortens long held notes</small></button>
       <button data-k="read" class="stem">🗣️ Read, then sung<small>a natural voice reads each line, then the singer sings it</small></button>
     </div>
+    <div id="speedCtl">
     <div class="lbl">Speed</div>
     <div class="presets" id="presets">
       <button data-v="100">100%</button><button data-v="90">90%</button><button data-v="85">85%</button><button data-v="75">75%</button><button data-v="60">60%</button><button data-v="50">50%</button><button data-v="40">40%</button><button data-v="35">35%</button><button data-v="30">30%</button><button data-v="25">25%</button>
     </div>
     <div class="slider">Fine <input type="range" id="speed" min="20" max="100" step="1" value="100"><b id="speedVal">100%</b></div>
+    </div>
     <div id="spokenCtl" class="hidden">
       <div class="slider">Gap between words <input type="range" id="gap" min="40" max="200" step="10" value="120"><b id="gapVal">120 ms</b></div>
       <div class="slider">Pause at line ends <input type="range" id="pause" min="200" max="800" step="50" value="500"><b id="pauseVal">500 ms</b></div>
@@ -270,14 +272,14 @@
         </label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="readOnly"> Reading only (no singing)</label>
         <label id="pacingRow" title="A punctuation mark after every word: the voice itself pauses between the words, nothing is stretched or cut">Punctuation pacing
-          <select id="pacing"><option value="" selected>Off</option><option value="comma">Comma (short pause)</option><option value="colon">Colon/semicolon (short pause)</option><option value="stop">Full stop (long pause)</option></select>
+          <select id="pacing"><option value="" selected>Off</option><option value="comma">Short (comma)</option><option value="medium">Medium</option><option value="stop">Long (full stop)</option></select>
         </label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="slowVoiceRow" title="The speed buttons also slow the reading voice: the voice itself speaks slowly (down to half its normal pace, no stretching), and only what is left is stretched"><input type="checkbox" id="slowVoice"> 🐢 Natural slow voice (the reading slows too)</label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="dictationRow" title="Each word is read at its natural speed; slowing down adds pauses between the words instead of stretching them"><input type="checkbox" id="dictation"> Dictation (word by word)</label>
         <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="liaisonRow" class="hidden" title="Words linked by a liaison (les‿amis, dans‿une) are kept together"><input type="checkbox" id="liaison" checked> Keep liaisons together</label>
       </div>
       <div class="note hidden" id="slowNote">Natural slow voice: 100% = the normal reading voice. Down to about 55% almost all of the slowing comes from the voice itself speaking more slowly (full quality); below that the slow voice is lengthened a little more with a speech-friendly method (Praat PSOLA), e.g. 40% ≈ 1.4× longer, 30% ≈ 1.9×, 25% ≈ 2.25×. With singing on, the sung part is slowed as before.</div>
-      <div class="note hidden" id="pacingNote">Punctuation pacing: a mark is put after every word (e.g. "Ce, soir, je, lui, …") so the voice pauses by itself, at its natural quality — nothing is stretched. Comma ≈ 0.25 s between words, colon/semicolon ≈ 0.2–0.3 s, full stop ≈ 1 s. Comma and colon make each word rise a little (like "…and then"); full stop makes each word sound finished. Reading only; the speed buttons do not change it.</div>
+      <div class="note hidden" id="pacingNote">Punctuation pacing: a mark is put after every word (e.g. "Ce, soir, je, lui, …") so the voice pauses by itself, at its natural quality — the words themselves are never stretched. <b>Short (comma)</b> ≈ 0.25 s between words; <b>Medium</b> ≈ 0.5 s (the same comma sound, only the silence is lengthened); <b>Long (full stop)</b> ≈ 1 s. Short and Medium make each word rise a little (like "…and then"); Long makes each word sound finished. Reading only; the speed buttons are hidden because they have no effect here.</div>
       <div class="note hidden" id="dictNote">Dictation: each word keeps the voice's natural speed and quality. 100% = normal reading; lower speeds add pauses between words (50% ≈ twice as long). Reading only.</div>
       <div class="note" id="voiceEngineNote">Online (Edge) uses Microsoft's free online neural voices (edge-tts): only the lyric text is sent, the first time; lines read before keep working offline, and with no internet the offline Piper voice (fr_FR-siwis / tom) reads new lines. Offline (Piper) never uses the internet. The speed buttons set the sung part<span id="slowSpeedNote" class="hidden"> and the reading voice</span><span id="dictSpeedNote" class="hidden"> (in Dictation: the pauses between words)</span>.</div>
     </div>
@@ -488,7 +490,8 @@ function restoreStudio(id, stems, lyr){
   [["gap"," ms"],["pause"," ms"],["inton","%"]].forEach(([k,u]) => { if(s[k] !== undefined){ $(k).value = s[k]; $(k+"Val").textContent = s[k] + u; } });
   $("bed").checked = !!s.bed; $("readOnly").checked = !!s.readOnly;
   $("dictation").checked = !!s.dictation; $("liaison").checked = s.liaison !== false; $("slowVoice").checked = !!s.slowVoice;
-  $("pacing").value = ["comma","colon","stop"].includes(s.pacing) ? s.pacing : ""; syncDictation();
+  const PACING = {comma:"comma", colon:"medium", medium:"medium", stop:"stop"};
+  $("pacing").value = PACING[s.pacing] || ""; syncDictation();
   if(s.gender) $("gender").value = s.gender;
   $("voiceEngine").value = s.voiceEngine === "piper" ? "piper" : "auto";
   if(s.source && sourceOk(s.source, stems)) $("source").value = s.source;  // older saves had no source: the mode's default stays
@@ -965,6 +968,10 @@ function initStudio(j){
   const showsTrack = studio.kind === "whole" && studio.speed === 100 && $("source").value === defaultSource(j) && !["whole","spoken"].includes(j.mode);
   if(restored || !showsTrack) render(true);
 }
+function syncSpeedVisibility(){
+  // Punctuation pacing sets the pace itself; the speed buttons and Fine slider do nothing there
+  $("speedCtl").classList.toggle("hidden", studio.kind === "read" && !!$("pacing").value);
+}
 function syncControls(){
   document.querySelectorAll("#kinds button").forEach(b => b.classList.toggle("on", b.dataset.k === studio.kind));
   document.querySelectorAll("#presets button").forEach(b => b.classList.toggle("on", +b.dataset.v === studio.speed));
@@ -973,6 +980,7 @@ function syncControls(){
   $("readCtl").classList.toggle("hidden", studio.kind !== "read");
   $("wholeCtl").classList.toggle("hidden", studio.kind !== "whole");
   $("spokenOnly").classList.toggle("hidden", studio.kind !== "spoken");
+  syncSpeedVisibility();
 }
 function params(){
   return {kind: studio.kind, speed: studio.speed/100, gap_ms: +$("gap").value, pause_ms: +$("pause").value,
@@ -1053,6 +1061,7 @@ function syncDictation(){
   $("liaisonRow").classList.toggle("hidden", !d && !pc); $("dictSpeedNote").classList.toggle("hidden", !d); $("dictNote").classList.toggle("hidden", !d);
   const sv = $("slowVoice").checked && !d && !pc;  // dictation / punctuation pacing have their own pacing
   $("slowVoiceRow").classList.toggle("hidden", d || pc); $("slowNote").classList.toggle("hidden", !sv); $("slowSpeedNote").classList.toggle("hidden", !sv);
+  syncSpeedVisibility();
 }
 ["bed","gender","readOnly","source","dictation","liaison","slowVoice","pacing","voiceEngine"].forEach(k => $(k).onchange = () => {
   if(k === "readOnly" && !$("readOnly").checked){ $("dictation").checked = false; $("pacing").value = ""; }

@@ -1,35 +1,37 @@
 """Punctuation pacing for 'Read, then sung' -> Reading only.
 
 Ahmad's idea: put a punctuation mark after every word, so the Microsoft Edge neural voice itself
-pauses between the words, the way a person dictating does.  Nothing is cut or stretched: the audio
-is exactly what the voice produced for the punctuated text.
+pauses between the words, the way a person dictating does.  Nothing in the words is cut or stretched.
 
-  "Ce soir, je lui dirai que les amis arrivent."   (example; the measurements below used a
+  "Ce soir, je lui dirai que les amis arrivent."   (example; early measurements used a
                                                      12-word lyric line from a personal test song)
-  comma     -> "Ce, soir, je, lui, dirai, que, les‿amis, arrivent."
-  colon     -> "Ce: soir: je: ..."          (the 'Colon/semicolon' choice)
-  full stop -> "Ce. soir. je. ..."
+  Short (comma)  -> "Ce, soir, je, lui, dirai, que, les‿amis, arrivent."
+  Medium         -> the same comma text; only the silence between words is lengthened to ~0.52 s
+  Long (full stop) -> "Ce. soir. je. ..."
 
 Measured 2026-11-21, edge-tts 7.3.1, rate -10 %, test line above (pause = gap between the voice's
 WordBoundary events; total = whole line; the 12-word test line):
                     Henri (male)            Denise (female)
   normal            0.01 s, 4.1 s total     0.01 s, ~4.1 s
-  comma             0.26 s, 7.4 s           0.31 s
-  colon/semicolon   0.22 s, 6.9 s           0.32 s (colon) / 0.26 s (semicolon)
-  full stop         0.97 s, 17.2 s          0.96 s
-  Repeated marks (", , ", ",,,", ". . ", "..."), dashes and line breaks give NO longer pause: the
-  service collapses them; a line break = a full stop, ",,," is ignored, " — " is only 0.09 s.
-Intonation: comma / colon / semicolon make every word rise (continuation, "more is coming");
+  Short (comma)     0.26 s, 7.4 s           0.31 s
+  Medium            ~0.52 s (comma intonation; silence only, added 2026-11-22)
+  Long (full stop)  0.97 s, 17.2 s          0.96 s
+  The old Colon/semicolon choice sounded the same as comma (~0.22 s) and was replaced by Medium.
+  Saved settings with 'colon' map to Medium.  Repeated marks collapse: the voice only has two
+  natural pause lengths (short / long); Medium is the short one with a longer silence.
+Intonation: comma (Short and Medium) makes every word rise (continuation, "more is coming");
 the full stop makes each word a little sentence with a falling, finished tone.
 The voice also lengthens each word a little before a mark (natural phrase-final lengthening, not
-processing): the words of the test line total 2.5 s normally, 3.5 s with commas, 5.5 s with stops.
+processing).  Medium keeps those word lengths and only extends the quiet gap between them.
 
 French liaisons (les_amis, dans_une) stay together (optional), elisions (l'aime) are never split:
 the grouping is dictation.units().  Karaoke timing: the voice's WordBoundary events (punctuation
-produces no boundary), mapped letter by letter onto the lyric words.
+produces no boundary), mapped letter by letter onto the lyric words; times are shifted when
+Medium inserts silence.
 
 Offline (engine="piper"): the same punctuated text is read by the local Piper voice; its short
-natural pauses are lengthened to the online voice's measured pauses (see offline_voice.py)."""
+natural pauses are lengthened to the online voice's measured pauses (see offline_voice.py).
+"""
 import asyncio
 import hashlib
 import json
@@ -38,11 +40,14 @@ import os
 import numpy as np
 
 LEVELS = {  # id -> (label, mark after each word)
-    "comma": ("Comma", ","),
-    "colon": ("Colon/semicolon", ":"),   # colon: >= semicolon for every voice measured
-    "stop": ("Full stop", "."),
+    "comma": ("Short (comma)", ","),
+    "medium": ("Medium", ","),   # comma intonation; silence lengthened to MEDIUM_PAUSE
+    "stop": ("Long (full stop)", "."),
 }
-END_PAUSE = {"comma": 0.8, "colon": 0.8, "stop": 1.2}  # pause between lines (s)
+ALIASES = {"colon": "medium"}  # old saved settings / cache requests
+END_PAUSE = {"comma": 0.8, "medium": 1.0, "stop": 1.2}  # pause between lines (s)
+MEDIUM_PAUSE = 0.52  # target inter-word silence for Medium (0.50–0.55 s)
+PACING_VERSION = 1  # bumped only in the Medium render key; comma / full-stop caches stay valid
 _STRIP = ".,;:!?…«»\"()—–-"
 
 
@@ -50,9 +55,72 @@ def _clean(w):
     return w.strip().strip(_STRIP).replace("’", "'")
 
 
+def norm_level(level):
+    """Canonical pacing id; 'colon' (removed) becomes 'medium'."""
+    level = ALIASES.get(level, level)
+    if level not in LEVELS:
+        raise ValueError("pacing must be one of " + ", ".join(LEVELS))
+    return level
+
+
+def _energy_cands(y, sr, min_s=0.08, max_s=0.8):
+    """Silent runs between words, used when WordBoundary timings are missing."""
+    import offline_voice as ov
+    db, h = ov._db_frames(y, sr)
+    cands, i, n = [], 0, len(db)
+    while i < n:
+        if db[i] > ov.SIL_DB:
+            i += 1
+            continue
+        j = i
+        while j < n and db[j] <= ov.SIL_DB:
+            j += 1
+        dur = (j - i) * h / sr
+        # skip leading / trailing silence of the line
+        if min_s <= dur <= max_s and i > 2 and j < n - 2:
+            cands.append((i * h, j * h))
+        i = j
+    return cands
+
+
+def _wb_cands(wb, sr, n):
+    """[(start_sample, end_sample)] for the gap between consecutive voice words."""
+    out = []
+    for a, b in zip(wb, wb[1:]):
+        s, e = int(round(float(a["e"]) * sr)), int(round(float(b["s"]) * sr))
+        if e > s and s < n and e > 0:
+            out.append((max(0, s), min(n, e)))
+    return out
+
+
+def _apply_medium(y, sr, wb, vocals, voc_sr):
+    """Lengthen only the silence of each inter-word pause to MEDIUM_PAUSE.  Words are untouched.
+    Returns (new audio, new word-boundary list)."""
+    import offline_voice as ov
+    import vocal_tools as vt
+    cands = _wb_cands(wb, sr, len(y)) if wb and len(wb) >= 2 else _energy_cands(y, sr)
+    m = vocals.mean(1) if vocals is not None and getattr(vocals, "ndim", 1) == 2 else vocals
+    def pad(c, n, seed=[0]):
+        seed[0] += 1
+        # prefer the existing pause (same noise floor); fall back to the stem's room tone
+        loop = ov._loop_silence(y, c, n, sr)
+        if loop.std() > 1e-6 or m is None:
+            return loop
+        return vt._room_tone(m, voc_sr or sr, n, -62.0, 7000 + seed[0])
+    y2, ins, _, _ = ov._lengthen_pauses(y, sr, cands, MEDIUM_PAUSE, pad=pad)
+    if not ins or not wb:
+        return y2, wb
+    out = []
+    for b in wb:
+        out.append({"w": b["w"], "s": ov._shift(b["s"] * sr, ins) / sr,
+                    "e": ov._shift(b["e"] * sr, ins) / sr})
+    return y2, out
+
+
 def paced_text(words, lang, level, liaison=True):
     """Lyric words -> the punctuated text the voice reads, and the word groups used."""
     import dictation as dic
+    level = norm_level(level)
     mark = LEVELS[level][1]
     base = (lang or "en").split("-")[0]
     groups = dic.units(words, base, liaison)
@@ -147,14 +215,14 @@ def read_paced(vocals, sr, lines, lang, cache_dir, voice, level="comma", liaison
     import dictation as dic
     import read_aloud as ra
     import vocal_tools as vt
-    if level not in LEVELS:
-        raise ValueError("pacing must be one of " + ", ".join(LEVELS))
+    level = norm_level(level)
     base = (lang or "en").split("-")[0]
     texts = [paced_text(ln["words"], lang, level, liaison)[0] for ln in lines]
     if engine == "piper":
         import offline_voice as ov
         syn = ov.synth_boundaries([ov.paced_text(t, level) for t in texts], voice, cache_dir,
-                                  pause=ov.PAUSE_TARGET[level], tag="pp_pip")
+                                  pause=ov.PAUSE_TARGET[level], tag="pp_pip",
+                                  loop_silence=(level == "medium"))
     else:
         try:
             syn = synth(texts, voice, cache_dir, rate)
@@ -179,9 +247,11 @@ def read_paced(vocals, sr, lines, lang, cache_dir, voice, level="comma", liaison
         cut, y = _lead(y0, sr)
         off = cut / sr
         y = y * (lvl / ra._active_rms(y, sr))
+        wb2 = None if not wb else [{"w": b["w"], "s": b["s"] - off, "e": b["e"] - off} for b in wb]
+        if level == "medium" and engine != "piper":
+            y, wb2 = _apply_medium(y, sr, wb2, vocals, sr)
         words = ln["words"]
-        times, cov = (dic.map_boundaries(words, wb) if wb else ([None] * len(words), 0.0))
-        times = [None if t is None else (t[0] - off, t[1] - off) for t in times]
+        times, cov = (dic.map_boundaries(words, wb2) if wb2 else ([None] * len(words), 0.0))
         method = "Piper phoneme alignments" if engine == "piper" else "edge-tts word boundaries"
         if cov < 0.6:
             t2, m2 = dic.align_fallback(y, sr, words, base)
@@ -195,8 +265,9 @@ def read_paced(vocals, sr, lines, lang, cache_dir, voice, level="comma", liaison
         add(ra._fade(np.repeat(y[:, None], C, 1), sr, 15))
         add(tone(END_PAUSE[level], i + 1))
     out = vt._finish(np.concatenate(parts))
+    extra = "comma intonation, pauses lengthened in silence only, no stretching" if level == "medium" else "paced by punctuation (no stretching)"
     return out, segs, {"voice": voice, "lines": len(lines), "pacing": level, "pacing_label": LEVELS[level][0],
                        "liaison": liaison, "word_timing": ", ".join(sorted(methods)), "voice_engine": engine,
                        "tts": ("Piper %s (offline), paced by punctuation; pauses lengthened in silence, no stretching" % voice)
                        if engine == "piper" else
-                       "Microsoft Edge neural voice (edge-tts, online), paced by punctuation (no stretching)"}
+                       "Microsoft Edge neural voice (edge-tts, online), " + extra}

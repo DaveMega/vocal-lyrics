@@ -158,3 +158,20 @@ open (see ROADMAP). The app stays local-first.
 | `wheelhouse/` pinned to what `.venv` already has (constraints from the installed versions) | an offline reinstall gives the same versions that already work |
 | Offline mode automatic when there is no network and the bundle exists | Ahmad shouldn't have to remember a flag |
 | No copyrighted audio or lyrics in the repository | songs are personal test material only |
+
+
+## Punctuation pacing: Medium pause (2026-11-22)
+
+Ahmad liked punctuation pacing but noticed that Comma, Colon/semicolon and the speed buttons from 20 % to 90 %
+all sounded the same once pacing was on: the voice only has two natural pause lengths (short ≈ 0.25 s at a
+comma or colon, long ≈ 1 s at a full stop), and the speed setting is ignored. He asked to hide the unused
+speed controls and to add a pause between comma and full stop. Semicolon was agreed to be meaningless.
+
+| Decision | Why |
+|---|---|
+| Rename the dropdown to **Short (comma) / Medium / Long (full stop)**; Off stays the default | the names say what you hear; "Colon/semicolon" did not |
+| **Medium** uses the same comma punctuation (rising intonation, same word lengths), then lengthens only the silence in each inter-word pause to **0.50–0.55 s** (target 0.52 s) | the words stay exactly as the voice said them; only the quiet gap is extended, at a zero crossing, with the existing pause (or the stem's room tone) so there are no clicks. Karaoke word times are shifted by the inserted silence |
+| The same Medium treatment on the **Piper** path (looped existing pause, not digital zero) | offline should match the three levels |
+| Drop **Colon/semicolon**; saved settings and API values `'colon'` map to Medium | it measured the same as comma (~0.22–0.32 s) |
+| When pacing is on, **hide the Speed buttons and the Fine slider**; show them again when pacing is Off. ▶ Normal speed stays visible | with pacing they have no effect, so offering 20/50/70/80/90 % would only waste work |
+| Cache: do **not** bump the global `RENDER_VERSION`. Only Medium gets a pacing-key `pv`. Comma and full-stop renders are reused; cached metadata is relabelled Short / Long | already-made comma and full-stop versions stay instant |
