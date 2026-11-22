@@ -301,10 +301,19 @@ Languages: French (detailed rules: final consonants, -ent verbs vs nouns, mute e
 liaisons, ~150 exceptions), English (rules + the CMU dictionary), Spanish (h, u in que/qui/gue/gui), Italian (h, the spelling i in
 cia/cio/gia/gli...). It shows the standard pronunciation, not what this singer actually dropped.
 Decisions: the n/m of a nasal vowel (*an, on, in*) counts as pronounced; doubled letters (*ll, tt*) are not red; an inner e that is
-often swallowed (*samedi*) is not red. Known limits: words spelled the same but said differently (*les poules couvent* = verb vs
+often swallowed (*samedi*) is not red; the u of *qu/gu* and the e of *ge+a/o* (*que, guerre, mangeons*) are spelling markers, shown
+as normal text (never red or hidden); the letters of an elision (*l', t', qu', jusqu'*) are always said, also when Whisper splits
+them into two words. Tests: `python tests/test_pronounce.py`; audit against Wiktionary and espeak-ng: `tools/pron_audit/`. Known limits: words spelled the same but said differently (*les poules couvent* = verb vs
 *le couvent*), optional liaisons (only the common, expected ones are marked), names and loanwords.
 The setting is remembered per song. It is pure text work (`pronounce.py`), so it follows every speed and view and re-runs after
 you edit the lyrics. Nothing is added to the `jobs` folder.
+
+
+## Simple view
+
+**Simple view** (ticked by default, next to *2. Mode*) shows only Spoken / Reading, Read then sung, and ▶ Normal speed, and hides
+the Reading view. The other options are only hidden: click **Show all options** to get them back (remembered in the browser).
+Songs saved in another mode still open and play.
 
 
 ## Reading view (experimental)

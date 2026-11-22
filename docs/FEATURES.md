@@ -40,16 +40,23 @@ measurements behind each choice; [DECISIONS.md](DECISIONS.md) has the history.
 |---|---|---|
 | **Synced karaoke lyrics** | the current word lights up; click a word to play from it, **Shift-click** to hear just that word (no page text selection), click a time to play from there, ⟳ loops a line | `index.html` (`showLyrics`, `playFrom`) |
 | **Lyrics editor** | ✏️ edit the text, save → re-aligned, renders refreshed | `POST /api/lyrics`, `app.save_lyrics` |
-| **Silent letters** | *Show silent letters* + style **Red / Faded / Hidden**: letters that are written but not pronounced are red, pale grey, or left out of the display (the word closes up). Off = no colour, letters stay. Liaison letters get a ‿ mark. Hover a word for a rough pronunciation. French first; also English (CMUdict), Spanish, Italian | `pronounce.py`, `/api/pron`, `decorate()`, `SIL_STYLES` |
+| **Silent letters** | *Show silent letters* + style **Red / Faded / Hidden**: letters that are written but not pronounced are red, pale grey, or left out of the display (the word closes up). Off = no colour, letters stay. Liaison letters get a ‿ mark. Hover a word for a rough pronunciation. French first; also English (CMUdict), Spanish, Italian. French rules cover start (h muet / aspiré), middle (se**p**t, auto**m**ne, doi**g**t, pai**e**ment) and end of words (CaReFuL, -er, -ent verbs vs nouns, tous/plus/six/dix/os/fait/sens by context, loanwords); elided l' d' j' t' qu' jusqu'… are never red, also when Whisper splits them ("t'" + "ai"). The u of qu/gu and the e of ge+a/o are spelling markers: shown as normal text (never red or hidden), tooltip explains them. Tests: `python tests/test_pronounce.py` (414 cases); audit against Wiktionary + espeak-ng: `tools/pron_audit/` | `pronounce.py` (`PRON_VERSION`), `/api/pron`, `decorate()`, `SIL_STYLES` |
 | **Word translation** | 🌐 menu: English / العربية / Svenska; a small gloss under each word. Click a gloss or Option-click a word for lemma (dirai → dire), part of speech, other meanings, the whole line translated | `word_translate.py`, `word_tables.py`, `/api/translate` |
 | **Vocabulary list** | *Save word* in the popover → 📒 Words; export CSV | `/api/vocab`, `vocab.json` |
+
+## Simple view
+
+| Feature | How to use it | Code |
+|---|---|---|
+| **Simple view** (on by default) | the *Simple view* tick next to *2. Mode* shows only what Ahmad uses: mode *Spoken / Reading*; Speed & style *Read, then sung* and *Spoken / Reading*; *▶ Normal speed*. The other modes and cards and the whole Reading view are **hidden, not removed**. *Show all options* (next to *2. Mode* and *Speed & style*) brings everything back; the choice is saved in the browser (`vl.simpleView`). A song saved in a hidden mode still opens and plays, and the card it uses stays visible while it is selected | `index.html` (`body.simple` CSS, `applySimpleView()`, `setSimpleView()`) |
 
 ## Experimental Reading view
 
 Under the lyrics window: the lyrics as plain text (repeats removed, editable), read by an offline voice (Piper
 Siwis default, Piper Tom/UPMC/MLS/Gilles, Kokoro ff_siwis, macOS voices with `say` on a Mac), with one
 proportional speed/zoom slider and green/red sound colouring. Code: `reading.py`, `/api/reading/*`,
-`scripts/compare_mac_voices.sh`. Ahmad found the slowed quality poor (see DECISIONS), so it stays experimental.
+`scripts/compare_mac_voices.sh`. Ahmad found the slowed quality poor (see DECISIONS), so it stays experimental; it is hidden in Simple view (and only
+loaded when shown).
 
 ## Offline and project tools
 

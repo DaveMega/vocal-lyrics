@@ -932,7 +932,7 @@ def api_pron():
     except Exception as e:
         traceback.print_exc()
         return jsonify(error=f"{type(e).__name__}: {e}"), 500
-    return jsonify(lang=lang[:2], supported=lang[:2] in pronounce.SUPPORTED, lines=out,
+    return jsonify(lang=lang[:2], supported=lang[:2] in pronounce.SUPPORTED, lines=out, version=pronounce.PRON_VERSION,
                    dictionary=pronounce.cmu_available() if lang[:2] == "en" else None)
 
 

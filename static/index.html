@@ -78,11 +78,22 @@
   .tag.running { background:#3a3218; color:#ffd166; }
   #nowPlaying { font-size:13px; margin:2px 0 8px; color:var(--mut); }
   #nowPlaying b { color:var(--ok); } #nowPlaying .busy b { color:#ffd166; }
+  /* Simple view: only the options in daily use (hidden, not removed: "Show all options" brings them back).
+     A hidden option that is the one in use for the open song stays visible (.on), so nothing disappears under you. */
+  body.simple #modes button:not(.on):not([data-m="spoken"]) { display:none; }
+  body.simple #kinds button:not(.on):not([data-k="read"]):not([data-k="spoken"]) { display:none; }
+  body.simple #readingCard { display:none !important; }
+  .viewTog { display:inline-flex; flex-direction:row; align-items:center; gap:5px; font-size:12px; color:var(--mut); font-weight:400;
+             margin-left:10px; cursor:pointer; text-transform:none; letter-spacing:0; }
+  .viewTog input { margin:0; }
+  a.showAll { font-size:12px; margin-left:10px; color:var(--acc); cursor:pointer; font-weight:400; text-transform:none; letter-spacing:0; }
+  body:not(.simple) a.showAll { display:none; }
   /* silent letters / liaisons (pronunciation aid) */
   .cs { color:#c4545c; }                      /* written, not said (dim on other lines) */
   .seg.active .cs { color:#ff6b78; }
   .w.sung .cs { color:#ff8a94; }
   .w.on .cs { color:#ff5468; text-shadow:0 0 10px rgba(255,84,104,.35); }
+  .cm { }                                     /* u of qu/gu, e of ge+a/o: spelling marker, shown as normal text */
   .cl, .lk { color:#3fc9b0; }                  /* liaison: said because the next word starts with a vowel */
   .seg.active .cl, .seg.active .lk { color:#5ef0d2; }
   .lk { font-weight:400; margin:0 -.12em 0 .02em; }
@@ -163,7 +174,7 @@
     <div id="drop">1. Drop a song or video here, or <u>click to choose</u><br><small>mp3, wav, m4a, flac, ogg, mp4, mkv…</small><div id="fname" style="margin-top:8px;color:var(--fg)"></div></div>
     <input type="file" id="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,.wma,.aiff,.mkv,.mov" hidden>
 
-    <div class="lbl">2. Mode</div>
+    <div class="lbl">2. Mode <label class="viewTog" title="Show only the options you use: Spoken / Reading, Read then sung, Normal speed. The others are only hidden."><input type="checkbox" id="simpleView" checked> Simple view</label><a class="showAll" id="showAll1" role="button" tabindex="0">Show all options</a></div>
     <div class="modes" id="modes">
       <button data-m="whole" class="on">🐢 Slow whole song<small>the full song slowed, the words light up as it plays</small></button>
       <button data-m="vocals">🎙️ Vocals only<small>just the singer, with slow-down</small></button>
@@ -215,7 +226,7 @@
   </div>
 
   <div class="card hidden" id="studio">
-    <h3>🎚️ Speed &amp; style</h3>
+    <h3>🎚️ Speed &amp; style <a class="showAll" id="showAll2" role="button" tabindex="0">Show all options</a></h3>
     <div class="kinds" id="kinds">
       <button data-k="whole">🐢 Whole song<small>music and voice together, pitch stays the same</small></button>
       <button data-k="slow" class="stem">🎙️ Sung, slowed<small>pitch stays the same</small></button>
@@ -424,6 +435,25 @@ const LS = {
   del(k){ try { localStorage.removeItem(k); } catch(e){} },
 };
 let curId = null;
+// ---------------- Simple view: hide the options not in daily use (they still work; "Show all options" brings them back)
+let rPending = null;  // Reading view is opened only when it is shown
+function simpleView(){ return LS.get("vl.simpleView", true) !== false; }
+function applySimpleView(){
+  const on = simpleView();
+  document.body.classList.toggle("simple", on);
+  $("simpleView").checked = on;
+  // a new song would start in a hidden mode: use Spoken / Reading (an open song keeps its own mode and kind)
+  const cur = document.querySelector("#modes button.on");
+  if(on && cur && cur.dataset.m !== "spoken" && !curId){ const sp = document.querySelector('#modes button[data-m="spoken"]'); if(sp) sp.click(); saveSettings(); }
+  if(!on && rPending){ const j = rPending; rPending = null; initReading(j); }
+}
+function setSimpleView(on){ LS.set("vl.simpleView", !!on); applySimpleView(); }
+document.body.classList.toggle("simple", simpleView()); $("simpleView").checked = simpleView();
+$("simpleView").onchange = () => setSimpleView($("simpleView").checked);
+["showAll1","showAll2"].forEach(id => {
+  $(id).onclick = e => { e.preventDefault(); setSimpleView(false); };
+  $(id).onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); setSimpleView(false); } };
+});
 function saveSettings(){
   LS.set("vl.settings", {mode, lang: $("lang").value, model: $("model").value, quality: $("quality").value,
     tr: $("tr").checked, duck: $("duck").value, wholeFwd: $("wholeFwd").checked});
@@ -547,6 +577,7 @@ const urlT = new URLSearchParams(location.search).get("t");  // ?t=95 opens the 
 let startT = 0;
 infoReady.finally(() => {
   restoreSettings();
+  applySimpleView();
   loadJobs();
   if(prevJob){ openJob(prevJob); if(urlT) startT = +urlT; }
 });
@@ -585,7 +616,7 @@ function poll(id){
       if(j.stage === "error") $("rerunRow").classList.remove("hidden");
       if(j.segments && j.segments.length) showLyrics(id, j, j.segments);
       if(j.stage === "done") initStudio(j);  // every song can be slowed, with or without lyrics
-      if(j.stage === "done" && j.segments && j.segments.length) initReading(j);
+      if(j.stage === "done" && j.segments && j.segments.length){ if(simpleView()) rPending = j; else initReading(j); }
       if(j.stage === "done"){  // keep the screen simple: hide the finished progress bar, bring the player into view
         $("progressCard").classList.add("hidden");
         setTimeout(() => ($("studio").classList.contains("hidden") ? $("playCard") : $("studio")).scrollIntoView({block:"start"}), 50);
@@ -696,6 +727,7 @@ function showLyrics(id, j, list){
 // ---------------- silent letters: the server marks each letter (said / silent / liaison); every view
 // (any speed, read-aloud, edited lyrics) has the same words, so the marks just follow the words.
 const PRON_LANGS = ["fr","en","es","it"];
+const PRON_VERSION = 2;  // = pronounce.PRON_VERSION: marks computed by an older engine are fetched again
 let pron = null, pronKey = "", pronSeq = 0;
 function jobLang(j){ return (j && (j.detected_language || (j.language !== "auto" ? j.language : ""))) || ""; }
 function silentOn(id){ return LS.get("vl.silent." + id, LS.get("vl.silentDefault", true)); }
@@ -727,7 +759,7 @@ async function loadPron(id, j){
   if($("kSilStyleLbl")){ $("kSilStyleLbl").classList.toggle("hidden", !ok); $("kSilStyleLbl").classList.toggle("dis", !ok); }
   $("kSilLbl").title = ok ? "Show the letters that are written but not pronounced" : "Silent letters: French, English, Spanish and Italian for now";
   const lines = segs.map(s => (s.words || []).map(w => w.w));
-  const key = lang + "|" + JSON.stringify(lines);
+  const key = PRON_VERSION + "|" + lang + "|" + JSON.stringify(lines);
   if(!ok){ pron = null; pronKey = ""; decorate(); return; }
   if(key !== pronKey){
     const seq = ++pronSeq;
@@ -749,9 +781,11 @@ function decorate(){
     const el = $(`w${i}_${k}`); if(!el) return;
     const p = on && pron[i] && pron[i][k];
     if(!p){ el.textContent = w.w; el.removeAttribute("title"); return; }
-    el.innerHTML = p.s.map(([t,c]) => c === "s" ? `<span class="cs">${esc(t)}</span>` : c === "l" ? `<span class="cl">${esc(t)}</span>` : esc(t)).join("")
+    el.innerHTML = p.s.map(([t,c]) => c === "s" ? `<span class="cs">${esc(t)}</span>` : c === "l" ? `<span class="cl">${esc(t)}</span>`
+                 : c === "m" ? `<span class="cm">${esc(t)}</span>` : esc(t)).join("")
                  + (p.link ? '<span class="lk">‿</span>' : "");
     const tip = [p.ipa ? `/${p.ipa}/` : "", p.sil ? `silent: ${[...p.sil].join(" ")}` : "",
+                 p.mk ? `${[...p.mk].join(" ")}: part of ${/e/.test(p.mk) ? "ge (soft g)" : "qu / gu"}, no sound of its own` : "",
                  p.link ? "links into the next word" : ""].filter(Boolean).join(" · ");
     if(tip) el.title = w.w.trim() + "  " + tip; else el.removeAttribute("title");
   }));

@@ -35,3 +35,6 @@ vocab.json
 node_modules/
 .idea/
 .vscode/
+
+# pronunciation audit reference data (downloaded, own licences)
+tools/pron_audit/ref/

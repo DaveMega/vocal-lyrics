@@ -88,6 +88,47 @@ samples (Siwis, Kokoro, Tom); the ranking is by measurement, he did not rank the
 | Shift-click on a word plays just that word and no longer selects the page | Ahmad's screenshot of the whole page turning blue |
 | ▶ **Normal speed** button | Ahmad: "play the song at normal speed, when tired with tutorial" |
 
+### Silent-letter audit and fix (2026-11-22)
+
+Ahmad noticed the reader saying letters that were red. In "Je t'ai volé ce sang" the **t** of *t'* was red,
+but it is said. Cause: Whisper often splits an elision into two tokens (`t'` + `ai`, `j` + `'ai`), and the
+engine read the lone `t` like the end of *et*/*chat* (silent). The reader was right; the marks were wrong.
+
+The engine was then checked against real pronunciations: the 20,000 most frequent French words (wordfreq) plus
+every word of the saved lyrics, against Wiktionary (WikiPron, ~97k entries) and espeak-ng, with an automatic
+letter-to-phoneme alignment (`tools/pron_audit/`). Words matching a reference went from 88.7 % to 95.1 %;
+excluding the two policy classes below, real disagreements fell from ~390 to ~210, nearly all loanwords and names.
+
+| Decision | Why |
+|---|---|
+| Letters of an elided word (l' d' j' m' n' s' t' c' qu' jusqu' lorsqu' puisqu' presqu' quelqu' entr') are **never** silent, joined or split over two tokens | they are always pronounced; the split comes from Whisper |
+| **u of qu/gu and e of ge+a/o = spelling marker** (`"m"` in the API): normal text, never red, never hidden; tooltip says "part of qu / gu" | they have no sound of their own but belong to the consonant. Hiding them would show *gerre*, *gitare*, *mangons*, which teaches the wrong sound (ge = ʒ). The u is said in aquarium, équation, linguistique, aiguille, ambiguïté (kept as pronounced) |
+| **h** red whenever it adds nothing: initial h, th, rh, and ch = k (chœur, orchestre, psychologie, Christ, écho); pronounced only in ch = ʃ, ph, sh | one consistent rule: removing the h would not change the sound |
+| Inner **e caduc** (samedi, également, maintenant) still **not** marked; an inner e right after a vowel before -ment or r+vowel **is** marked (paiement, dévouement, il jouera, tuerie, j'oublierai) | the first is often said in songs and slow speech; the second is never said |
+| Final consonants: -er after a vowel stem is silent (jouer, tuer, créer, foyer; before only when the stem had 2 vowel groups); x said after one vowel or a consonant (index, thorax, lynx; not deux, prix, faux, flux); z said after a consonant or in zz (jazz, quartz); g said in -ing loanwords (parking); final -mb silent (plomb); -bourg silent g; final ch/ph/sh one sound (match, Joseph); final th = t (zénith) | from the audit classes |
+| Exceptions added: cet, but (/byt/; buts /by/), yaourt, fret, internet, Latin -us (processus, consensus, autobus, opus…), -er loanwords (hacker, poker, master…), gars, cul, pouls, saoul, clerc, rompt, longtemps, vingtaine/vingtième, Renault-type -ault, lesquels/desquels/auxquels, tranquille, tiers, revers | audit + linguistic checking (espeak and Wiktionary each have errors, e.g. espeak treats unknown h-words as aspiré) |
+| Context words: **tous** pronoun /tus/ unless a determiner follows (tous les jours /tu/); **plus** /plys/ in en plus, de plus, le plus at the end; **fait** /fɛt/ after le/un/en/au (not "il le fait"); **les os** /o/; **je sens** /sɑ̃/ (verb) vs le sens /sɑ̃s/; **tu as / tu m'as** /a/ vs un as; **dix ans** x linked as /z/; **vingt-deux** t said | the usual French rules |
+| More -ent words read as nouns/adjectives (précédent, conséquent, occident, concurrent, cohérent, imminent…) and 3rd-singular verbs (il ressent, il consent, il ment) | they are not "ils …ent" plurals |
+| h aspiré list extended (hagard, haleter, hamster, hanneton, hennir, héron, houx, huis, humer, hussard, hobby, hit, hall…); hallucination and haltère are muet | elision/liaison follow the h |
+| Liaison after **suis** (je suis‿heureux) | very common in songs and careful speech |
+| `PRON_VERSION = 2` in `pronounce.py`, returned by `/api/pron` and part of the page's cache key | marks from the old engine are not reused |
+| Regression tests `tests/test_pronounce.py` + `tests/fr_silent_cases.py` (398 French cases incl. whole lyric lines and split elisions, 16 en/es/it) | the rules are many and interact |
+
+Known limits: verb/noun homographs need context the engine does not have (*les poules couvent* vs *le couvent*,
+*ils président* only with a subject, *fils* thread vs son, *est* direction mid-line); liaisons are the common
+ones only (no optional liaisons after plural nouns/adjectives like *heureux‿enfants*); English words and proper
+names inside French lyrics follow French rules unless listed; *août* is marked /u/ (also said /ut/); *cinq* keeps
+its q before a consonant (both are heard); the tooltip IPA is rough.
+
+## Simple view (2026-11-22)
+
+| Decision | Why |
+|---|---|
+| **Simple view** on by default: only Spoken / Reading (mode), Read then sung + Spoken / Reading (Speed & style), ▶ Normal speed; Reading view hidden | Ahmad marked the parts he uses and asked to remove the rest, the Reading view entirely |
+| **Hidden, not deleted**; *Show all options* brings everything back, choice saved in the browser | nothing breaks, older songs keep their modes, and the options can come back later. Deleting would save almost no disk space (the code is small; only the Reading view's voices are big, ~0.4 GB, and they stay downloadable) |
+| The option in use for the open song stays visible even if it is a hidden one; a new upload uses Spoken / Reading | a song saved in another mode must still open, show what it plays, and play |
+| Reading view is not even loaded while hidden | no needless work on song open |
+
 ## Translation
 
 | Decision | Why |
