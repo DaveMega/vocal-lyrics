@@ -1,0 +1,10 @@
+# Word-by-word translation in the lyrics window (🌐 English / Arabic / Swedish). Optional and off by default.
+# run.sh / run.bat install this file on their own; if it fails, the rest of the app still works.
+# Python packages: about 250 MB installed (spaCy is most of it).  Models download on first use into
+# models/translate/: English ~90 MB, Swedish +~840 MB, Arabic +~870 MB (the word matcher, 717 MB, is shared).
+ctranslate2>=4.0           # translation engine (already installed with faster-whisper)
+sentencepiece>=0.2
+simplemma>=1.1             # lemmas (dirai -> dire), 19 MB
+spacy>=3.8,<3.9            # part of speech, tense, elisions (j'/ai, l'/aime)
+fr_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl
+transformers>=4.44,<6      # Arabic / Swedish word matching (multilingual BERT on the torch you already have)

@@ -1,0 +1,37 @@
+# personal data and caches: never commit
+jobs/
+models/
+wheelhouse/
+.venv/
+venv/
+__pycache__/
+*.pyc
+vocab.json
+*.part
+
+# audio / video (songs are personal test material; no copyrighted audio in the repo)
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.oga
+*.opus
+*.wma
+*.aif
+*.aiff
+*.mp4
+*.m4v
+*.mkv
+*.mov
+*.webm
+*.avi
+*[Ss]uzette*
+
+# OS / editors / tools
+.DS_Store
+._*
+node_modules/
+.idea/
+.vscode/

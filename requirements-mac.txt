@@ -1,0 +1,4 @@
+# Apple Silicon only (macOS on M1/M2/M3/M4). Installed by run.sh when it detects macOS arm64.
+# Runs Whisper on the Apple GPU via MLX. If it fails to install (e.g. macOS older than 13.5),
+# the app still works and uses faster-whisper on the CPU.
+mlx-whisper>=0.4; sys_platform == "darwin" and platform_machine == "arm64"

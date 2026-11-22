@@ -1,0 +1,1352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vocal & Lyrics Extractor</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8e8ea; --mut:#9aa0aa; --acc:#6ea8fe; --ok:#5ad08a; --err:#ff6b6b; --line:#3a3f4b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:860px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:24px; margin:0 0 4px; } .sub { color:var(--mut); margin:0 0 22px; }
+  h3 { margin:0 0 8px; font-size:15px; }
+  .card { background:var(--card); border-radius:12px; padding:18px; margin-bottom:16px; }
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:26px; text-align:center; cursor:pointer; color:var(--mut); }
+  #drop.over { border-color:var(--acc); color:var(--fg); }
+  .lbl { font-size:13px; color:var(--mut); margin:16px 0 6px; }
+  .modes { display:flex; flex-wrap:wrap; gap:8px; }
+  .modes button { flex:1 1 150px; text-align:left; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--fg); cursor:pointer; font:inherit; }
+  .modes button small { display:block; color:var(--mut); font-size:12px; }
+  .modes button.on { border-color:var(--acc); background:#16233b; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; margin-top:14px; align-items:end; }
+  label { display:flex; flex-direction:column; font-size:13px; color:var(--mut); gap:4px; }
+  select, button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#0f1115; color:var(--fg); }
+  button.primary { background:var(--acc); color:#071225; border:0; font-weight:600; cursor:pointer; padding:10px 18px; }
+  button:disabled { opacity:.5; cursor:default; }
+  details { margin-top:14px; color:var(--mut); font-size:13px; } summary { cursor:pointer; }
+  .note { font-size:12px; color:var(--mut); margin-top:10px; }
+  .bar { height:10px; background:#2a2e38; border-radius:6px; overflow:hidden; margin:10px 0 6px; }
+  .bar > div { height:100%; width:0; background:var(--acc); transition:width .4s; }
+  audio { width:100%; }
+  input[type=range] { flex:1; accent-color:var(--acc); }
+  .slider { display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; font-size:13px; color:var(--mut); }
+  a.btn { display:inline-block; margin:6px 8px 0 0; padding:6px 10px; border-radius:7px; background:#262b36; color:var(--fg); text-decoration:none; font-size:13px; }
+  /* synced lyrics (karaoke) */
+  #lyricsCard { --kfs:26px; }
+  .ktools { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .ktools button { padding:5px 10px; cursor:pointer; }
+  .ktools .grow { flex:1; }
+  #lyrics { position:relative; height:52vh; min-height:280px; overflow:auto; font-size:var(--kfs); line-height:1.4;
+            text-align:center; background:#0c0e12; border-radius:10px; padding:0 14px; }
+  #lyrics::before, #lyrics::after { content:""; display:block; height:22vh; }
+  .seg { padding:.18em .2em; border-radius:8px; cursor:pointer; color:#7d8494; transition:color .25s, transform .25s; }
+  .seg.past { color:#5d6372; }
+  .seg.active { color:#f3f4f6; transform:scale(1.08); font-weight:600; }
+  .seg .ts, .seg .loop { font-size:12px; font-weight:400; vertical-align:middle; opacity:.0; transition:opacity .2s; }
+  .seg:hover .ts, .seg:hover .loop, .seg .loop.on { opacity:1; }
+  .ts { color:var(--acc); font-variant-numeric:tabular-nums; margin-right:6px; }
+  .w.on { color:#ffd166; text-shadow:0 0 12px rgba(255,209,102,.45); }
+  .w.sung { color:#cfe1ff; }
+  #lyricsCard:fullscreen { background:var(--bg); padding:24px 4vw; overflow:hidden; }
+  #lyricsCard:fullscreen #lyrics { height:calc(100vh - 110px); }
+  #lyricsCard:fullscreen .note, #lyricsCard:fullscreen .dl { display:none; }
+  #editBox textarea { width:100%; min-height:300px; background:#0c0e12; color:var(--fg); border:1px solid var(--line);
+                      border-radius:8px; padding:10px; font:15px/1.5 system-ui,sans-serif; }
+  .presets { display:flex; flex-wrap:wrap; gap:6px; }
+  .presets button, .kinds button { cursor:pointer; }
+  .presets button.on, .kinds button.on { border-color:var(--acc); background:#16233b; }
+  .kinds { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+  .kinds button { flex:1 1 200px; text-align:left; padding:10px 12px; border-radius:10px; }
+  .kinds button small { display:block; color:var(--mut); font-size:12px; }
+  .w { cursor:pointer; border-radius:4px; padding:0 1px; } .w:hover { background:#2a3550; }
+  .loop { cursor:pointer; color:var(--mut); font-size:13px; padding:0 4px; border-radius:5px; user-select:none; }
+  .loop.on { color:#071225; background:#ffd166; }
+  .busy { color:#ffd166; }
+  /* My songs (saved sessions) */
+  #songs { max-height:260px; overflow:auto; margin-top:6px; }
+  .song { display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:8px; border:1px solid transparent; }
+  .song:hover { background:#1f2430; }
+  .song.cur { border-color:var(--acc); background:#16233b; }
+  .song .nm { flex:1; min-width:0; cursor:pointer; }
+  .song .nm b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  .song .nm small { color:var(--mut); font-size:12px; }
+  .song button { padding:4px 9px; font-size:13px; cursor:pointer; }
+  .song button.del { color:var(--err); }
+  .tag { font-size:11px; padding:1px 7px; border-radius:9px; background:#262b36; color:var(--mut); margin-left:4px; white-space:nowrap; }
+  .tag.interrupted, .tag.error { background:#3b1f22; color:var(--err); }
+  .tag.running { background:#3a3218; color:#ffd166; }
+  #nowPlaying { font-size:13px; margin:2px 0 8px; color:var(--mut); }
+  #nowPlaying b { color:var(--ok); } #nowPlaying .busy b { color:#ffd166; }
+  /* silent letters / liaisons (pronunciation aid) */
+  .cs { color:#c4545c; }                      /* written, not said (dim on other lines) */
+  .seg.active .cs { color:#ff6b78; }
+  .w.sung .cs { color:#ff8a94; }
+  .w.on .cs { color:#ff5468; text-shadow:0 0 10px rgba(255,84,104,.35); }
+  .cl, .lk { color:#3fc9b0; }                  /* liaison: said because the next word starts with a vowel */
+  .seg.active .cl, .seg.active .lk { color:#5ef0d2; }
+  .lk { font-weight:400; margin:0 -.12em 0 .02em; }
+  .ktools label.tog { flex-direction:row; align-items:center; gap:5px; color:var(--fg); font-size:13px; cursor:pointer;
+                      border:1px solid var(--line); border-radius:8px; padding:4px 9px; }
+  .ktools label.tog.dis { opacity:.45; cursor:default; }
+  #silLegend { font-size:12px; color:var(--mut); margin:-2px 0 8px; }
+  #silLegend b { font-weight:600; }
+  #kSilStyleLbl { padding:4px 6px; }
+  #lyricsCard.sil-faded .cs { color:#8d919c; opacity:.5; text-shadow:none; }
+  #lyricsCard.sil-faded .seg.active .cs { color:#b0b4be; opacity:.58; }
+  #lyricsCard.sil-faded .w.sung .cs { color:#9aa0aa; opacity:.52; }
+  #lyricsCard.sil-faded .w.on .cs { color:#c8ccd4; opacity:.7; text-shadow:none; }
+  #lyricsCard.sil-hidden .cs { display:none; }
+  #normalPlay { font-weight:600; border-color:var(--ok); color:var(--ok); cursor:pointer; }
+  #normalPlay.on { background:#163326; color:#8ff0b8; }
+  #backStudy { font-weight:600; cursor:pointer; border-color:var(--acc); }
+  .err { color:var(--err); } .ok { color:var(--ok); } .hidden { display:none; }
+
+  /* experimental Reading view (plain-text TTS; does not change the song player) */
+  #rEdit { width:100%; min-height:110px; font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+           background:#0f1115; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; resize:vertical; }
+  #rText { font-size:22px; line-height:1.6; margin-top:12px; }
+  #rText .w { cursor:pointer; border-radius:4px; padding:0 1px; }
+  #rText .w.on { background:rgba(110,168,254,.28); }
+  #rText.sil-off .cs, #rText.sil-off .cl, #rText.sil-off .lk { color:inherit; text-shadow:none; }
+  #readAudio { margin-top:10px; }
+  #rLegend { font-size:12px; color:var(--mut); margin-top:8px; }
+  #rLegend b { font-weight:600; }
+
+  /* word translation (opt-in: Translation dropdown in the lyrics window; off = nothing below applies) */
+  #lyrics.tr .wg { display:inline-flex; flex-direction:column; align-items:center; vertical-align:top; margin:0 .16em .32em; line-height:1.12; }
+  #lyrics.tr .wg > .w { white-space:pre; }
+  #lyrics.tr .seg { line-height:1.25; }
+  .gl { display:block; font-size:max(11px, calc(var(--kfs) * .42)); font-weight:400; color:#8ea6d4; cursor:pointer; white-space:nowrap;
+        max-width:11em; overflow:hidden; text-overflow:ellipsis; padding:0 2px; border-radius:4px; margin-top:1px; text-align:center; }
+  .gl:hover { background:#24304a; color:#d6e2ff; }
+  .gl.nc { color:#6f7890; font-style:italic; }            /* not from the line: dictionary meaning */
+  .gl.em::after { content:"·"; opacity:.35; }
+  .gl[dir=rtl] { font-family:"Geeza Pro","Noto Naskh Arabic","Arial",system-ui,sans-serif; font-size:max(13px, calc(var(--kfs) * .54)); font-style:normal; color:#a7bce6; }
+  .seg.past .gl { color:#5b6478; } .seg.active .gl { color:#bcd0f5; } .seg.active .gl.nc { color:#8d97ad; }
+  .wg:has(.w.on) .gl { color:#ffd166; }
+  #trStatus { font-size:12px; color:var(--mut); margin:-2px 0 8px; }
+  .ktools label.tog select { padding:2px 4px; font-size:13px; border-radius:6px; }
+  #trPop { position:fixed; z-index:50; width:min(360px, 92vw); max-height:70vh; overflow:auto; background:#1b2030; color:var(--fg); border:1px solid #3a4560;
+           border-radius:12px; padding:12px 14px 10px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-size:14px; line-height:1.45; text-align:left; }
+  #trPop .x { position:absolute; top:6px; right:8px; border:0; background:none; color:var(--mut); font-size:18px; cursor:pointer; padding:2px 6px; }
+  #trPop .pw { font-size:20px; font-weight:600; margin-right:24px; }
+  #trPop .pi { margin-top:8px; padding-top:6px; border-top:1px solid #2c3346; }
+  #trPop .pi:first-of-type { border-top:0; padding-top:0; }
+  #trPop .mut { color:var(--mut); font-size:12.5px; }
+  #trPop .ctx { font-size:17px; color:#ffd166; }
+  #trPop .row2 { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  #trPop [dir=rtl] { font-family:"Geeza Pro","Noto Naskh Arabic","Arial",system-ui,sans-serif; }
+  #vocabBox { margin-top:10px; background:#0c0e12; border-radius:10px; padding:10px 12px; }
+  #vocabBox table { width:100%; border-collapse:collapse; font-size:13px; }
+  #vocabBox td, #vocabBox th { text-align:left; padding:4px 6px; border-bottom:1px solid #222838; vertical-align:top; }
+  #vocabBox th { color:var(--mut); font-weight:500; }
+  #vocabBox td.ln { color:var(--mut); font-size:12px; }
+  #vocabBox button.del { color:var(--err); padding:1px 7px; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎤 Vocal & Lyrics Extractor</h1>
+  <p class="sub">Runs on your own computer. Pulls the voice out of songs or film audio, makes it clearer, and writes out the words.<br><span id="devline" style="font-size:13px"></span></p>
+
+  <div class="card" id="songsCard">
+    <div class="ktools" style="margin:0">
+      <h3 style="margin:0">📂 My songs <span class="note" id="songsCount" style="margin:0"></span></h3><span class="grow"></span>
+      <button id="songsRefresh" title="Refresh the list">↻</button>
+    </div>
+    <div id="songs"><div class="note">Loading…</div></div>
+    <div class="note">Every song you prepare is kept on this computer. Click one to reopen it exactly where you left off, even after a restart.</div>
+  </div>
+
+  <div class="card">
+    <div id="drop">1. Drop a song or video here, or <u>click to choose</u><br><small>mp3, wav, m4a, flac, ogg, mp4, mkv…</small><div id="fname" style="margin-top:8px;color:var(--fg)"></div></div>
+    <input type="file" id="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.flac,.ogg,.opus,.aac,.wma,.aiff,.mkv,.mov" hidden>
+
+    <div class="lbl">2. Mode</div>
+    <div class="modes" id="modes">
+      <button data-m="whole" class="on">🐢 Slow whole song<small>the full song slowed, the words light up as it plays</small></button>
+      <button data-m="vocals">🎙️ Vocals only<small>just the singer, with slow-down</small></button>
+      <button data-m="spoken">📖 Spoken / Reading<small>same voice, timed like reading aloud</small></button>
+      <button data-m="instrumental">🎸 Instrumental<small>music, no voice</small></button>
+      <button data-m="voice_forward">🗣️ Voice forward<small>clear voice, music quiet underneath</small></button>
+      <button data-m="dialogue">🎬 Film dialogue<small>beta: lift speech over effects</small></button>
+    </div>
+    <label id="wholeRow" style="flex-direction:row;align-items:center;gap:6px;color:var(--fg);margin-top:12px"><input type="checkbox" id="wholeFwd" checked> Voice a little forward <span class="note" style="margin:0">(separates the voice first so it sits a few dB over the music: slower to prepare)</span></label>
+    <div class="slider hidden" id="duckRow">Music level under voice
+      <input type="range" id="duck" min="-30" max="-6" step="1" value="-15"><b id="duckVal">-15 dB</b></div>
+
+    <div class="row">
+      <label>3. Language
+        <select id="lang"></select>
+      </label>
+      <button class="primary" id="go" disabled>4. Start</button>
+    </div>
+
+    <details>
+      <summary>Advanced</summary>
+      <div class="row">
+        <label>Whisper model
+          <select id="model">
+            <option value="base">base: fastest, rough</option>
+            <option value="small" selected>small: good balance (default)</option>
+            <option value="medium">medium: more accurate on singing, ~5x slower</option>
+            <option value="large-v3">large-v3: best, slowest (GPU advised)</option>
+          </select>
+        </label>
+        <label>Separation quality
+          <select id="quality">
+            <option value="fast" selected>Fast (htdemucs)</option>
+            <option value="best">Best (mdx_extra, 2 passes: cleaner, about 4x slower)</option>
+          </select>
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="tr" checked> Write out the lyrics</label>
+      </div>
+      <div class="note">Sung lyrics are harder than speech. Pick the language rather than Auto, and try <b>medium</b> if words come out wrong. The first run downloads the models: Demucs ~80 MB, Whisper small ~470 MB, medium ~1.5 GB.</div>
+      <div class="note" id="sys"></div>
+    </details>
+  </div>
+
+  <div class="card hidden" id="progressCard">
+    <div id="stage"><b>Working…</b></div>
+    <div class="bar"><div id="barfill"></div></div>
+    <div id="msg" class="note" style="margin-top:0"></div>
+    <div class="row hidden" id="rerunRow" style="margin-top:8px"><button class="primary" id="rerunBtn">↻ Re-run this song</button><span class="note" id="rerunNote" style="margin:0"></span></div>
+  </div>
+
+  <div class="card hidden" id="studio">
+    <h3>🎚️ Speed &amp; style</h3>
+    <div class="kinds" id="kinds">
+      <button data-k="whole">🐢 Whole song<small>music and voice together, pitch stays the same</small></button>
+      <button data-k="slow" class="stem">🎙️ Sung, slowed<small>pitch stays the same</small></button>
+      <button data-k="words" class="stem">🔤 Word-separated<small>slowed, short pause where words part</small></button>
+      <button data-k="spoken" class="stem">📖 Spoken / Reading<small>also shortens long held notes</small></button>
+      <button data-k="read" class="stem">🗣️ Read, then sung<small>a natural voice reads each line, then the singer sings it</small></button>
+    </div>
+    <div class="lbl">Speed</div>
+    <div class="presets" id="presets">
+      <button data-v="100">100%</button><button data-v="90">90%</button><button data-v="85">85%</button><button data-v="75">75%</button><button data-v="60">60%</button><button data-v="50">50%</button><button data-v="40">40%</button><button data-v="35">35%</button><button data-v="30">30%</button><button data-v="25">25%</button>
+    </div>
+    <div class="slider">Fine <input type="range" id="speed" min="20" max="100" step="1" value="100"><b id="speedVal">100%</b></div>
+    <div id="spokenCtl" class="hidden">
+      <div class="slider">Gap between words <input type="range" id="gap" min="40" max="200" step="10" value="120"><b id="gapVal">120 ms</b></div>
+      <div class="slider">Pause at line ends <input type="range" id="pause" min="200" max="800" step="50" value="500"><b id="pauseVal">500 ms</b></div>
+      <div id="spokenOnly">
+      <div class="slider">Speech-like intonation <input type="range" id="inton" min="0" max="100" step="5" value="0"><b id="intonVal">0%</b></div>
+      <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg);margin-top:10px"><input type="checkbox" id="bed"> Soft music bed</label>
+      </div>
+    </div>
+    <div id="wholeCtl" class="hidden">
+      <div class="row" style="margin-top:10px">
+        <label>What is slowed
+          <select id="source">
+            <option value="mix">Original song</option>
+            <option value="poem">Song, voice a little forward (+4.5 dB, like a poem read over music)</option>
+            <option value="forward">Voice forward mix (clear voice, music quiet underneath)</option>
+            <option value="instrumental">Instrumental (music only)</option>
+          </select>
+        </label>
+      </div>
+      <div class="note" id="fwdNote"></div>
+    </div>
+    <div id="readCtl" class="hidden">
+      <div class="row">
+        <label>Reading voice
+          <select id="gender"><option value="male" selected>Male</option><option value="female">Female</option></select>
+        </label>
+        <label id="voiceEngineRow" title="Online (Edge): Microsoft's neural voices, the voice you know; with no internet the offline Piper voice reads the lines that were never read before. Offline (Piper): always the local voice, nothing is sent anywhere.">Voice source
+          <select id="voiceEngine"><option value="auto" selected>Online (Edge)</option><option value="piper">Offline (Piper)</option></select>
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)"><input type="checkbox" id="readOnly"> Reading only (no singing)</label>
+        <label id="pacingRow" title="A punctuation mark after every word: the voice itself pauses between the words, nothing is stretched or cut">Punctuation pacing
+          <select id="pacing"><option value="" selected>Off</option><option value="comma">Comma (short pause)</option><option value="colon">Colon/semicolon (short pause)</option><option value="stop">Full stop (long pause)</option></select>
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="slowVoiceRow" title="The speed buttons also slow the reading voice: the voice itself speaks slowly (down to half its normal pace, no stretching), and only what is left is stretched"><input type="checkbox" id="slowVoice"> 🐢 Natural slow voice (the reading slows too)</label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="dictationRow" title="Each word is read at its natural speed; slowing down adds pauses between the words instead of stretching them"><input type="checkbox" id="dictation"> Dictation (word by word)</label>
+        <label style="flex-direction:row;align-items:center;gap:6px;color:var(--fg)" id="liaisonRow" class="hidden" title="Words linked by a liaison (les‿amis, dans‿une) are kept together"><input type="checkbox" id="liaison" checked> Keep liaisons together</label>
+      </div>
+      <div class="note hidden" id="slowNote">Natural slow voice: 100% = the normal reading voice. Down to about 55% almost all of the slowing comes from the voice itself speaking more slowly (full quality); below that the slow voice is lengthened a little more with a speech-friendly method (Praat PSOLA), e.g. 40% ≈ 1.4× longer, 30% ≈ 1.9×, 25% ≈ 2.25×. With singing on, the sung part is slowed as before.</div>
+      <div class="note hidden" id="pacingNote">Punctuation pacing: a mark is put after every word (e.g. "Ce, soir, je, lui, …") so the voice pauses by itself, at its natural quality — nothing is stretched. Comma ≈ 0.25 s between words, colon/semicolon ≈ 0.2–0.3 s, full stop ≈ 1 s. Comma and colon make each word rise a little (like "…and then"); full stop makes each word sound finished. Reading only; the speed buttons do not change it.</div>
+      <div class="note hidden" id="dictNote">Dictation: each word keeps the voice's natural speed and quality. 100% = normal reading; lower speeds add pauses between words (50% ≈ twice as long). Reading only.</div>
+      <div class="note" id="voiceEngineNote">Online (Edge) uses Microsoft's free online neural voices (edge-tts): only the lyric text is sent, the first time; lines read before keep working offline, and with no internet the offline Piper voice (fr_FR-siwis / tom) reads new lines. Offline (Piper) never uses the internet. The speed buttons set the sung part<span id="slowSpeedNote" class="hidden"> and the reading voice</span><span id="dictSpeedNote" class="hidden"> (in Dictation: the pauses between words)</span>.</div>
+    </div>
+    <div class="row" id="normalRow" style="margin-top:14px;align-items:center">
+      <button type="button" id="normalPlay" disabled title="Play the original song at 100%, with no slowing, no reading and no voice-forward. Lyrics stay in sync.">▶ Normal speed</button>
+      <button type="button" id="backStudy" class="hidden" title="Return to the speed and mode you were using">↩ Back to study</button>
+      <span class="note" id="normalNote" style="margin:0">Play the original song at 100%, with no slowing or reading. The lyrics stay in sync.</span>
+    </div>
+    <div class="note" id="studioInfo"></div>
+  </div>
+
+  <div class="card hidden" id="playCard">
+    <h3 id="mainTitle">▶ Result</h3>
+    <div id="nowPlaying"></div>
+    <audio id="main" controls preload="metadata"></audio>
+    <div class="slider hidden" id="remixRow">Music level
+      <input type="range" id="duck2" min="-30" max="-6" step="1" value="-15"><b id="duck2Val">-15 dB</b>
+      <button id="remix">Apply</button></div>
+    <div id="dls"></div>
+    <details id="otherBox"><summary>Other tracks (original speed)</summary><div id="others"></div></details>
+  </div>
+
+  <div class="card hidden" id="lyricsCard">
+    <div class="ktools">
+      <h3 style="margin:0">📝 Lyrics <span id="langInfo" class="note"></span></h3><span class="grow"></span>
+      <button id="kPlay" title="Play / pause (space)">⏯</button>
+      <button id="kSmall" title="Smaller text">A−</button><button id="kBig" title="Bigger text">A+</button>
+      <button id="kFull" title="Full screen">⛶</button>
+      <label class="tog" id="kSilLbl" title="Show the letters that are written but not pronounced"><input type="checkbox" id="kSil"> Show silent letters</label>
+      <label class="tog" id="kSilStyleLbl" title="How silent letters are shown: red, faded grey, or hidden">
+        <select id="kSilStyle" aria-label="Silent letter style">
+          <option value="red" selected>Red</option>
+          <option value="faded">Faded</option>
+          <option value="hidden">Hidden</option>
+        </select>
+      </label>
+      <label class="tog" id="kTrLbl" title="Word-by-word translation under each word (click the small translation, or Option/Alt-click a word, for details)">🌐 <select id="kTr" aria-label="Translation"><option value="">Off</option><option value="en">English</option><option value="ar">العربية</option><option value="sv">Svenska</option></select></label>
+      <button id="kVocab" class="hidden" title="Your saved words">📒 Words <span id="kVocabN"></span></button>
+      <button id="kEdit" title="Correct the lyrics">✎ Edit</button>
+    </div>
+    <div id="silLegend" class="hidden"><b class="cs">red</b> = written but not pronounced · <b class="cl">green</b><b class="lk">‿</b> = sounded only to link into the next word (liaison) · hover a word to see how it sounds<span id="silNote"></span></div>
+    <div id="trStatus" class="hidden"></div>
+    <div id="lyrics"></div>
+    <div id="vocabBox" class="hidden">
+      <div class="ktools" style="margin-bottom:4px"><h3 style="margin:0">📒 My words</h3><span class="grow"></span>
+        <a class="btn" id="vCsv" href="/api/vocab.csv" style="margin:0">Download CSV</a><button id="vClose">Close</button></div>
+      <div id="vList" class="note"></div>
+    </div>
+    <div id="editBox" class="hidden">
+      <div class="note" style="margin:0 0 6px">One line per lyric line. Fix any wrong words, then Save: the words are re-timed against the voice and every view is redone.</div>
+      <textarea id="lyrEdit" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="lyrSave">Save &amp; re-time</button><button id="lyrCancel">Cancel</button><span class="note" id="lyrMsg" style="margin:0"></span></div>
+    </div>
+    <div class="dl"><a class="btn" id="dTxt">Download .txt</a><a class="btn" id="dSrt">Download .srt</a></div>
+    <div class="note">Click a word to jump there (Shift-click hears just that word). ⟳ loops a line. The lyrics follow every speed and view.</div>
+  </div>
+
+  <div class="card hidden" id="readingCard">
+    <div class="ktools" style="margin:0 0 8px">
+      <h3 style="margin:0">📖 Reading view <span class="tag">experimental</span></h3><span class="grow"></span>
+      <button type="button" id="rPlay" title="Play / pause">⏯</button>
+      <label class="tog" id="rSilLbl" title="Colour the letters that are written but not pronounced"><input type="checkbox" id="rSil" checked> Show silent letters</label>
+    </div>
+    <div class="note" style="margin-top:0">The same lyrics, rewritten as plain French you can read (repeated choruses and oh-oh ad-libs removed). A local, offline voice reads the text. The speed slider stretches or compresses the whole recording — words and the gaps between them grow together, like zooming the timeline — without changing the pitch. This is separate from Spoken / Reading and Read-then-sung above; those still work as before.</div>
+    <textarea id="rEdit" spellcheck="true"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="primary" type="button" id="rSave">Save text</button>
+      <button type="button" id="rRebuild">Rebuild from lyrics</button>
+      <span class="note" id="rMsg" style="margin:0"></span>
+    </div>
+    <div class="row" style="margin-top:12px;align-items:end">
+      <label>Voice
+        <select id="rVoice"></select>
+      </label>
+      <button class="primary" type="button" id="rSpeak">Play reading</button>
+    </div>
+    <div class="slider">Speed / zoom
+      <input type="range" id="rSpeed" min="25" max="200" step="5" value="100">
+      <b id="rSpeedVal">1.00×</b>
+    </div>
+    <div class="note" id="rSpeedHint" style="margin-top:4px">1.00× — normal speed. Below 1 stretches the timeline (a word, or two words and the space between them, takes longer). Above 1 compresses it.</div>
+    <audio id="readAudio" controls preload="metadata"></audio>
+    <div id="rLegend" class="hidden"><b class="cs">red</b> = written but not pronounced · <b class="cl">green</b><b class="lk">‿</b> = sounded only to link into the next word (liaison) · the current word lights up as it is read</div>
+    <div id="rText"></div>
+    <div class="note" id="rInfo"></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let chosen = null, timer = null, segs = [], mode = "whole", job = null, LANGS = {};
+const TRACKS = {
+  mix:          ["🎵 Original song", "mix"],
+  vocals:       ["🎙️ Vocals only", "vocals"],
+  instrumental: ["🎸 Instrumental", "instrumental"],
+  forward:      ["🗣️ Voice forward (clear voice + quiet music)", "forward"],
+  clear_voice:  ["🔊 Clear voice only (clarity-processed)", "clear_voice"],
+};
+const MAIN_FOR_MODE = {whole:"mix", vocals:"vocals", spoken:"vocals", instrumental:"instrumental", voice_forward:"forward", dialogue:"forward"};
+let studio = {kind:"slow", speed:100}, renderSeq = 0, renderTimer = null, stopAt = null, loop = null, curJob = null;
+
+const infoReady = fetch("/api/info").then(r=>r.json()).then(i=>{
+  $("sys").textContent = `${i.platform} · Separation: ${i.device_label} · Lyrics: ${i.whisper_backend || "NOT INSTALLED"} on ${i.whisper_device || "-"} · ffmpeg: ${i.ffmpeg ? "ok" : "MISSING"}`;
+  $("devline").textContent = `⚡ Separation on ${i.device_label} · Lyrics on ${i.whisper_device || "—"} · Slow-down: ${i.stretcher}` + (i.ffmpeg ? "" : " · ⚠ ffmpeg missing");
+  if(i.offline){ $("devline").textContent += " · ✈ Offline mode (nothing is downloaded)"; }
+  const ovFr = ((i.offline_voice || {}).voices || {}).fr || [];
+  const pOpt = $("voiceEngine").querySelector('option[value="piper"]');
+  if(!(i.offline_voice || {}).engine || !ovFr.length){ pOpt.textContent = "Offline (Piper) — " + (i.offline ? "not installed" : "downloads ~60 MB on first use"); if(i.offline) pOpt.disabled = true; }
+  if(i.offline) $("voiceEngine").querySelector('option[value="auto"]').textContent = "Online (Edge) — cached lines, else Piper";
+  $("lang").innerHTML = "";
+  i.languages.forEach(l => { LANGS[l.code] = l.name; const o = document.createElement("option"); o.value = l.code; o.textContent = l.name; $("lang").appendChild(o); });
+});
+
+const drop = $("drop"), input = $("file");
+drop.onclick = () => input.click();
+input.onchange = () => pick(input.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); };
+function pick(f){ if(!f) return; chosen = f; $("fname").textContent = f.name + "  (" + (f.size/1048576).toFixed(1) + " MB)"; $("go").disabled = false; }
+
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
+  mode = b.dataset.m;
+  document.querySelectorAll("#modes button").forEach(x => x.classList.toggle("on", x === b));
+  $("duckRow").classList.toggle("hidden", !(mode === "voice_forward" || mode === "dialogue"));
+  $("wholeRow").classList.toggle("hidden", mode !== "whole");
+});
+$("duck").oninput = () => $("duckVal").textContent = $("duck").value + " dB";
+$("duck2").oninput = () => $("duck2Val").textContent = $("duck2").value + " dB";
+
+$("go").onclick = async () => {
+  if(!chosen) return;
+  $("go").disabled = true;
+  ["playCard","lyricsCard","studio","readingCard"].forEach(c=>$(c).classList.add("hidden"));
+  $("progressCard").classList.remove("hidden");
+  setStatus("Uploading…", 2, "");
+  const fd = new FormData();
+  fd.append("file", chosen); fd.append("mode", mode); fd.append("language", $("lang").value);
+  fd.append("model", $("model").value); fd.append("transcribe", $("tr").checked ? "1" : "0");
+  fd.append("music_db", $("duck").value); fd.append("quality", $("quality").value);
+  fd.append("separate", mode !== "whole" || $("wholeFwd").checked ? "1" : "0");
+  try {
+    const r = await fetch("/api/upload", {method:"POST", body:fd});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.error || r.statusText);
+    history.replaceState(null, "", "?job=" + j.job_id);  // refresh-safe
+    saveSettings(); localStorage.setItem("vl.lastJob", j.job_id); curId = j.job_id;
+    poll(j.job_id); loadJobs();
+  } catch(e){ setStatus("Error", 0, e.message, true); $("go").disabled = false; }
+};
+
+// ---------------- saved sessions: remember the last song + every setting (survives restarts)
+const LS = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} },
+};
+let curId = null;
+function saveSettings(){
+  LS.set("vl.settings", {mode, lang: $("lang").value, model: $("model").value, quality: $("quality").value,
+    tr: $("tr").checked, duck: $("duck").value, wholeFwd: $("wholeFwd").checked});
+}
+function restoreSettings(){
+  const s = LS.get("vl.settings", null); if(!s) return;
+  const mb = document.querySelector(`#modes button[data-m="${s.mode}"]`); if(mb) mb.click();
+  if(s.lang && LANGS[s.lang]) $("lang").value = s.lang;
+  if(s.model && [...$("model").options].some(o => o.value === s.model)) $("model").value = s.model;
+  if(s.quality && [...$("quality").options].some(o => o.value === s.quality)) $("quality").value = s.quality;
+  if(typeof s.tr === "boolean") $("tr").checked = s.tr;
+  if(typeof s.wholeFwd === "boolean") $("wholeFwd").checked = s.wholeFwd;
+  if(s.duck !== undefined){ $("duck").value = s.duck; $("duckVal").textContent = s.duck + " dB"; }
+  saveSettings();
+}
+document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", saveSettings));
+["lang","model","quality","tr","duck","wholeFwd"].forEach(k => $(k).addEventListener("change", saveSettings));
+
+function saveStudio(){
+  if(!curJob) return;
+  LS.set("vl.studio." + curJob.id, {kind: studio.kind, speed: studio.speed, gap: $("gap").value, pause: $("pause").value,
+    inton: $("inton").value, bed: $("bed").checked, gender: $("gender").value, readOnly: $("readOnly").checked, source: $("source").value,
+    dictation: $("dictation").checked, liaison: $("liaison").checked, slowVoice: $("slowVoice").checked, pacing: $("pacing").value,
+    voiceEngine: $("voiceEngine").value});
+}
+function restoreStudio(id, stems, lyr){
+  const s = LS.get("vl.studio." + id, null); if(!s) return false;
+  const stemKinds = ["slow","words","spoken","read"];
+  if(!stems && stemKinds.includes(s.kind)) return false;
+  if(!lyr && ["words","spoken","read"].includes(s.kind)) return false;
+  studio = {kind: s.kind, speed: +s.speed || 100};
+  [["gap"," ms"],["pause"," ms"],["inton","%"]].forEach(([k,u]) => { if(s[k] !== undefined){ $(k).value = s[k]; $(k+"Val").textContent = s[k] + u; } });
+  $("bed").checked = !!s.bed; $("readOnly").checked = !!s.readOnly;
+  $("dictation").checked = !!s.dictation; $("liaison").checked = s.liaison !== false; $("slowVoice").checked = !!s.slowVoice;
+  $("pacing").value = ["comma","colon","stop"].includes(s.pacing) ? s.pacing : ""; syncDictation();
+  if(s.gender) $("gender").value = s.gender;
+  $("voiceEngine").value = s.voiceEngine === "piper" ? "piper" : "auto";
+  if(s.source && sourceOk(s.source, stems)) $("source").value = s.source;  // older saves had no source: the mode's default stays
+  return true;
+}
+let posSaved = 0;
+$("main").addEventListener("timeupdate", () => {
+  if(!curId || Date.now() - posSaved < 1500) return;
+  posSaved = Date.now(); LS.set("vl.pos." + curId, $("main").currentTime);
+});
+$("main").addEventListener("playing", () => { startT = 0; });  // the saved spot is used once
+$("main").addEventListener("pause", () => { if(curId) LS.set("vl.pos." + curId, $("main").currentTime); });
+
+function resetView(){
+  clearInterval(timer); clearTimeout(renderTimer); renderSeq++;
+  const a = $("main"); a.pause(); a.onloadedmetadata = null; a.removeAttribute("src"); a.load();
+  document.querySelectorAll("#others audio").forEach(x => x.pause());
+  ["playCard","lyricsCard","studio","readingCard","progressCard","rerunRow"].forEach(c => $(c).classList.add("hidden"));
+  $("editBox").classList.add("hidden"); $("lyrics").classList.remove("hidden");
+  curJob = null; job = null; segs = []; loop = null; stopAt = null; studioRendered = false;
+  loaded = null; setPending(null); normalPlay = false; resumeWord = null; if(typeof syncNormalBtn === "function") syncNormalBtn();
+}
+function openJob(id){
+  resetView();
+  curId = id; localStorage.setItem("vl.lastJob", id);
+  history.replaceState(null, "", "?job=" + id);
+  startT = +LS.get("vl.pos." + id, 0) || 0;
+  $("progressCard").classList.remove("hidden"); setStatus("Opening…", 0, "");
+  poll(id); markCurrent();
+}
+function markCurrent(){ document.querySelectorAll(".song").forEach(r => r.classList.toggle("cur", r.dataset.id === curId)); }
+function fmtDate(t){ const d = new Date(t*1000); return d.toLocaleDateString(undefined, {day:"numeric", month:"short"}) + " " + d.toLocaleTimeString(undefined, {hour:"2-digit", minute:"2-digit"}); }
+const STATUS_TXT = {done:"ready", error:"failed", interrupted:"interrupted"};
+async function loadJobs(){
+  let list;
+  try { list = (await (await fetch("/api/jobs")).json()).jobs || []; } catch(e){ $("songs").innerHTML = '<div class="note err">Could not load the list.</div>'; return; }
+  const box = $("songs"); box.innerHTML = "";
+  $("songsCount").textContent = list.length ? `(${list.length})` : "";
+  if(!list.length){ box.innerHTML = '<div class="note">No songs yet: drop one below to start.</div>'; return; }
+  list.forEach(j => {
+    const row = document.createElement("div"); row.className = "song"; row.dataset.id = j.id;
+    const nm = document.createElement("div"); nm.className = "nm"; nm.title = "Open";
+    const b = document.createElement("b"); b.textContent = j.filename;
+    const st = j.running ? "running" : j.status;
+    const tag = document.createElement("span"); tag.className = "tag " + st;
+    tag.textContent = j.running ? `preparing ${j.progress || 0}%` : (STATUS_TXT[j.status] || j.status);
+    b.appendChild(tag);
+    const sm = document.createElement("small");
+    const lang = j.detected_language || (j.language !== "auto" ? j.language : null);
+    sm.textContent = [j.mode_name, lang && (LANGS[lang] || lang), j.duration && ts(j.duration), fmtDate(j.created),
+                      j.has_lyrics ? "lyrics" : null].filter(Boolean).join(" · ");
+    nm.append(b, sm); nm.onclick = () => openJob(j.id);
+    row.appendChild(nm);
+    if(j.status === "interrupted" || j.status === "error"){
+      const rr = document.createElement("button"); rr.textContent = "↻ Re-run"; rr.title = j.can_rerun ? "Start it again from the saved song file" : "The song file is gone: upload it again";
+      rr.disabled = !j.can_rerun; rr.onclick = () => rerun(j.id); row.appendChild(rr);
+    }
+    const del = document.createElement("button"); del.className = "del"; del.textContent = "🗑"; del.title = "Delete this song and all its files";
+    del.disabled = j.running;
+    del.onclick = () => delJob(j.id, j.filename); row.appendChild(del);
+    box.appendChild(row);
+  });
+  markCurrent();
+}
+async function delJob(id, name){
+  if(!confirm(`Delete "${name}" and all its files (voice, lyrics, slowed versions)? This cannot be undone.`)) return;
+  const r = await fetch("/api/jobs/" + id, {method:"DELETE"}); const j = await r.json().catch(() => ({}));
+  if(!r.ok){ alert("Delete failed: " + (j.error || r.statusText)); return; }
+  ["vl.studio.","vl.pos.","vl.silent."].forEach(k => LS.del(k + id));
+  if(localStorage.getItem("vl.lastJob") === id) LS.del("vl.lastJob");
+  if(curId === id){ resetView(); curId = null; history.replaceState(null, "", location.pathname); }
+  loadJobs();
+}
+async function rerun(id){
+  const r = await fetch("/api/rerun/" + id, {method:"POST"}); const j = await r.json().catch(() => ({}));
+  if(!r.ok){ alert("Re-run failed: " + (j.error || r.statusText)); return; }
+  LS.del("vl.studio." + id); LS.del("vl.pos." + id);
+  openJob(id); loadJobs();
+}
+$("rerunBtn").onclick = () => { if(curId) rerun(curId); };
+$("songsRefresh").onclick = loadJobs;
+
+const urlJob = new URLSearchParams(location.search).get("job");
+const prevJob = urlJob || localStorage.getItem("vl.lastJob");
+const urlT = new URLSearchParams(location.search).get("t");  // ?t=95 opens the song at 1:35
+let startT = 0;
+infoReady.finally(() => {
+  restoreSettings();
+  loadJobs();
+  if(prevJob){ openJob(prevJob); if(urlT) startT = +urlT; }
+});
+
+function setStatus(stage, pct, msg, err){
+  $("stage").innerHTML = `<b class="${err?"err":(pct>=100?"ok":"")}">${stage}</b>`;
+  $("barfill").style.width = (pct||0) + "%";
+  $("msg").textContent = msg || "";
+}
+
+function poll(id){
+  clearInterval(timer);
+  let shown = false;
+  const t0 = Date.now();
+  const tick = async () => {
+    let j;
+    try { j = await (await fetch("/api/status/" + id)).json(); } catch(e){ return; }
+    if(j.error){ clearInterval(timer);
+      if(id === localStorage.getItem("vl.lastJob")) LS.del("vl.lastJob");
+      setStatus("Not found", 0, "This song is no longer saved (it may have been deleted). Pick another from My songs or upload it again.", true); return; }
+    if(j.stage === "interrupted"){
+      clearInterval(timer); $("go").disabled = !chosen;
+      setStatus("Interrupted", j.progress || 0, j.message || "Interrupted: please re-run or re-upload.", true);
+      $("rerunRow").classList.remove("hidden");
+      $("rerunNote").textContent = "It restarts from the song file saved with it; nothing else is needed.";
+      return;
+    }
+    const el = Math.round((Date.now()-t0)/1000);
+    const names = {preparing:"Reading the song…", queued:"Queued", separating:"Separating voice…", mixing:"Mixing voice forward…", transcribing:"Writing out lyrics…", aligning:"Aligning words…", rendering:"Rendering…", done:"Done ✓", error:"Error"};
+    const devs = [j.separation_device && "separation: " + j.separation_device, j.transcription_device && "lyrics: " + j.transcription_device].filter(Boolean).join(" · ");
+    if(id !== curId) { clearInterval(timer); return; }  // another song was opened meanwhile
+    setStatus(names[j.stage] || j.stage, j.progress, `${j.message || ""}${j.note ? "  " + j.note : ""}  (${el}s)${devs ? "  [" + devs + "]" : ""}`, j.stage==="error");
+    if(j.outputs && !shown){ shown = true; showTracks(j); }
+    if(j.stage === "done" || j.stage === "error"){
+      clearInterval(timer); $("go").disabled = !chosen; loadJobs();
+      if(j.stage === "error") $("rerunRow").classList.remove("hidden");
+      if(j.segments && j.segments.length) showLyrics(id, j, j.segments);
+      if(j.stage === "done") initStudio(j);  // every song can be slowed, with or without lyrics
+      if(j.stage === "done" && j.segments && j.segments.length) initReading(j);
+      if(j.stage === "done"){  // keep the screen simple: hide the finished progress bar, bring the player into view
+        $("progressCard").classList.add("hidden");
+        setTimeout(() => ($("studio").classList.contains("hidden") ? $("playCard") : $("studio")).scrollIntoView({block:"start"}), 50);
+      }
+    }
+  };
+  tick(); timer = setInterval(tick, 1500);
+}
+
+// ---- what the main player has actually loaded (the label follows the file, not the buttons)
+let loaded = null, pending = null, pendingT0 = 0, pendingTimer = null;
+function setMain(url, desc){
+  const a = $("main");
+  loaded = Object.assign({url, ready:false}, desc);
+  a.src = url;  // a new URL every time a file is (re)made, so Safari/Chrome never replay a cached copy
+  a.load();
+  showNow();
+}
+function showNow(){
+  const a = $("main"), el = $("nowPlaying");
+  if(!loaded){ el.innerHTML = ""; return; }
+  const len = loaded.ready && isFinite(a.duration) ? " · " + ts(a.duration) + " long" : "";
+  let h = `▶ Loaded: <b>${Math.round(loaded.speed)}%</b> speed · ${loaded.what}${len}`;
+  if(pending){
+    const s = Math.round((Date.now() - pendingT0)/1000);
+    h += `<br><span class="busy">⏳ Making the <b>${pending.speed}%</b> version (${s}s)… you are still hearing ${Math.round(loaded.speed)}% until it is ready; it switches by itself.</span>`;
+  }
+  el.innerHTML = h;
+}
+$("main").addEventListener("loadedmetadata", () => { if(loaded){ loaded.ready = true; showNow(); } });
+$("main").addEventListener("play", () => document.querySelectorAll("#others audio").forEach(x => x.pause()));
+function setPending(p){
+  pending = p; clearInterval(pendingTimer);
+  if(p){ pendingT0 = Date.now(); pendingTimer = setInterval(showNow, 1000); }
+  showNow();
+}
+function f(id, name, dl, v){ return `/api/file/${id}/${name}` + (dl ? "?download=1" : (v ? "?v=" + v : "")); }
+function showTracks(j){
+  job = j;
+  const id = j.id, outs = j.outputs, mainKey = MAIN_FOR_MODE[j.mode] || "vocals";
+  const isFilm = j.mode === "dialogue";
+  const label = k => (isFilm && k === "vocals") ? "🎙️ Dialogue only (raw)" : (isFilm && k === "instrumental") ? "🎬 Background / effects" : (isFilm && k === "forward") ? "🎬 Dialogue forward (clear speech + quiet background)" : TRACKS[k][0];
+  $("mainTitle").textContent = label(mainKey);
+  setMain(f(id, mainKey + ".mp3", 0, j.forward_version || j.created), {speed:100, what: label(mainKey).replace(/^\S+\s/, "")});
+  $("main").onloadedmetadata = () => { const a = $("main"); if(startT) a.currentTime = Math.min(startT, a.duration || startT); a.onloadedmetadata = null; };
+  $("dls").innerHTML = `<a class="btn" href="${f(id, mainKey + ".mp3", 1)}">Download MP3</a>` +
+    (["vocals","instrumental"].includes(mainKey) ? `<a class="btn" href="${f(id, mainKey + ".wav", 1)}">Download WAV</a>` : "");
+  const fwd = outs.includes("forward");
+  $("remixRow").classList.toggle("hidden", !fwd || mainKey !== "forward");
+  if(j.music_db !== undefined){ $("duck2").value = j.music_db; $("duck2Val").textContent = j.music_db + " dB"; }
+  $("others").innerHTML = "";
+  outs.filter(k => k !== mainKey).forEach(k => {
+    const d = document.createElement("div"); d.style.marginTop = "12px";
+    d.innerHTML = `<div style="color:var(--fg)">${label(k)} <span class="note">· 100% (original speed)</span></div><audio controls preload="none" src="${f(id, k + ".mp3", 0, j.forward_version || j.created)}"></audio><a class="btn" href="${f(id, k + ".mp3", 1)}">Download MP3</a>`;
+    $("others").appendChild(d);
+    d.querySelector("audio").addEventListener("play", () => $("main").pause());  // one player at a time
+  });
+  $("playCard").classList.remove("hidden");
+}
+
+$("remix").onclick = async () => {
+  if(!job) return;
+  $("remix").disabled = true; $("remix").textContent = "Mixing…";
+  try {
+    const r = await fetch("/api/remix/" + job.id, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({music_db: +$("duck2").value})});
+    const j = await r.json(); if(!r.ok) throw new Error(j.error);
+    const t = $("main").currentTime, hadStudio = !!curJob;
+    showTracks(j);
+    if(hadStudio){ curJob = j; job = j; render(true); }  // re-make the version the speed controls show
+    else $("main").currentTime = t;
+  } catch(e){ alert("Remix failed: " + e.message); }
+  $("remix").disabled = false; $("remix").textContent = "Apply";
+};
+
+function ts(s){ const m = Math.floor(s/60), x = Math.floor(s%60); return `${m}:${String(x).padStart(2,"0")}`; }
+function showLyrics(id, j, list){
+  segs = list || []; lastOn = null; lastSeg = -2;
+  const box = $("lyrics"); box.innerHTML = "";
+  if(!segs.length) box.innerHTML = '<div class="note">No words were detected.</div>';
+  segs.forEach((s,i) => {
+    const d = document.createElement("div"); d.className = "seg"; d.id = "seg"+i;
+    d.onclick = () => { stopAt = null; playFrom(Math.max(0, s.start - 0.1)); };
+    const t = document.createElement("span"); t.className = "ts"; t.textContent = ts(s.start);
+    const lp = document.createElement("span"); lp.className = "loop"; lp.textContent = "⟳"; lp.title = "Loop this line (A-B)";
+    lp.onclick = ev => { ev.stopPropagation();
+      if(loop && loop.i === i){ loop = null; lp.classList.remove("on"); return; }
+      document.querySelectorAll(".loop.on").forEach(x => x.classList.remove("on"));
+      loop = {i, a: Math.max(0, s.start - 0.15), b: s.end + 0.25}; lp.classList.add("on"); stopAt = null; playFrom(loop.a); };
+    const body = document.createElement("span");
+    if(s.words && s.words.length){
+      s.words.forEach((w,k) => { const sp = document.createElement("span"); sp.className = "w"; sp.id = `w${i}_${k}`; sp.textContent = w.w;
+        sp.onclick = ev => { ev.stopPropagation(); loop = null; document.querySelectorAll(".loop.on").forEach(x => x.classList.remove("on"));
+          if(ev.shiftKey){ const sel = window.getSelection && window.getSelection(); if(sel) sel.removeAllRanges(); }
+          stopAt = ev.shiftKey ? w.e + 0.12 : null; playFrom(Math.max(0, w.s - 0.06)); };
+        sp.onmousedown = ev => { if(ev.shiftKey || ev.detail > 1) ev.preventDefault(); };
+        body.appendChild(sp); });
+    } else body.textContent = s.text;
+    d.append(t, body, lp);
+    box.appendChild(d);
+  });
+  const dl = j.detected_language;
+  $("langInfo").textContent = dl ? `· ${LANGS[dl] || dl}${j.language==="auto"?" (auto-detected)":""}${j.lyrics_edited ? " · edited" : ""}` : "";
+  $("dTxt").href = f(id,"lyrics.txt",1); $("dSrt").href = f(id,"lyrics.srt",1);
+  $("lyricsCard").classList.remove("hidden");
+  loadPron(id, j);
+}
+
+// ---------------- silent letters: the server marks each letter (said / silent / liaison); every view
+// (any speed, read-aloud, edited lyrics) has the same words, so the marks just follow the words.
+const PRON_LANGS = ["fr","en","es","it"];
+let pron = null, pronKey = "", pronSeq = 0;
+function jobLang(j){ return (j && (j.detected_language || (j.language !== "auto" ? j.language : ""))) || ""; }
+function silentOn(id){ return LS.get("vl.silent." + id, LS.get("vl.silentDefault", true)); }
+const SIL_STYLES = ["red","faded","hidden"];
+function silStyle(){
+  const v = ($("kSilStyle") && $("kSilStyle").value) || LS.get("vl.silentStyle", "red");
+  return SIL_STYLES.includes(v) ? v : "red";
+}
+function applySilStyle(){
+  const on = $("kSil").checked && !!pron;
+  const st = silStyle();
+  const card = $("lyricsCard");
+  card.classList.toggle("sil-faded", on && st === "faded");
+  card.classList.toggle("sil-hidden", on && st === "hidden");
+  const note = ($("silNote") && $("silNote").textContent) || "";
+  const lead = st === "faded" ? '<b class="cs">faded grey</b> = written but not pronounced'
+             : st === "hidden" ? "hidden letters = written but not pronounced"
+             : '<b class="cs">red</b> = written but not pronounced';
+  $("silLegend").innerHTML = lead + ' · <b class="cl">green</b><b class="lk">‿</b> = sounded only to link into the next word (liaison) · hover a word to see how it sounds<span id="silNote"></span>';
+  $("silNote").textContent = note;
+  $("silLegend").classList.toggle("hidden", !on);
+  if($("kSilStyleLbl")) $("kSilStyleLbl").classList.toggle("dis", $("kSilStyle").disabled);
+}
+async function loadPron(id, j){
+  const lang = jobLang(j), ok = PRON_LANGS.includes(lang);
+  $("kSil").checked = ok && silentOn(id); $("kSil").disabled = !ok;
+  $("kSilLbl").classList.toggle("dis", !ok);
+  if($("kSilStyle")) $("kSilStyle").disabled = !ok;
+  if($("kSilStyleLbl")){ $("kSilStyleLbl").classList.toggle("hidden", !ok); $("kSilStyleLbl").classList.toggle("dis", !ok); }
+  $("kSilLbl").title = ok ? "Show the letters that are written but not pronounced" : "Silent letters: French, English, Spanish and Italian for now";
+  const lines = segs.map(s => (s.words || []).map(w => w.w));
+  const key = lang + "|" + JSON.stringify(lines);
+  if(!ok){ pron = null; pronKey = ""; decorate(); return; }
+  if(key !== pronKey){
+    const seq = ++pronSeq;
+    try {
+      const r = await fetch("/api/pron", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({lang, lines})});
+      const d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+      if(seq !== pronSeq) return;
+      pron = d.lines; pronKey = key;
+      $("silNote").textContent = lang === "en" && d.dictionary === false ? " · (English dictionary not installed: rules only)" : "";
+    } catch(e){ if(seq === pronSeq){ pron = null; pronKey = ""; } }
+  }
+  decorate();
+}
+function esc(t){ return t.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function decorate(){
+  const on = $("kSil").checked && !!pron;
+  applySilStyle();
+  segs.forEach((s,i) => (s.words || []).forEach((w,k) => {
+    const el = $(`w${i}_${k}`); if(!el) return;
+    const p = on && pron[i] && pron[i][k];
+    if(!p){ el.textContent = w.w; el.removeAttribute("title"); return; }
+    el.innerHTML = p.s.map(([t,c]) => c === "s" ? `<span class="cs">${esc(t)}</span>` : c === "l" ? `<span class="cl">${esc(t)}</span>` : esc(t)).join("")
+                 + (p.link ? '<span class="lk">‿</span>' : "");
+    const tip = [p.ipa ? `/${p.ipa}/` : "", p.sil ? `silent: ${[...p.sil].join(" ")}` : "",
+                 p.link ? "links into the next word" : ""].filter(Boolean).join(" · ");
+    if(tip) el.title = w.w.trim() + "  " + tip; else el.removeAttribute("title");
+  }));
+}
+$("kSil").onchange = () => {
+  const v = $("kSil").checked; LS.set("vl.silentDefault", v); if(curId) LS.set("vl.silent." + curId, v);
+  if(v && !pron && job) loadPron(curId, curJob || job); else decorate();
+};
+$("kSilStyle").value = SIL_STYLES.includes(LS.get("vl.silentStyle", "red")) ? LS.get("vl.silentStyle", "red") : "red";
+$("kSilStyle").onchange = () => { LS.set("vl.silentStyle", silStyle()); decorate(); };
+function playFrom(t){ const a = $("main"); a.currentTime = t; a.play(); }
+
+// ▶ Normal speed: the original song at 100%, no slowing / reading / voice-forward.
+// Lyrics use the original timings so karaoke stays in sync. Back to study (or any
+// speed / mode click) restores the previous study render.
+let normalPlay = false, resumeWord = null, remixHiddenBeforeNormal = true;
+function hasOriginalTrack(j){
+  const o = (j && j.outputs) || [];
+  if(o.includes("mix")) return "mix.mp3";
+  if(o.includes("vocals")) return "vocals.mp3";
+  return null;
+}
+function currentWordIndex(){
+  if(lastOn){ const m = /^w(\d+)_(\d+)$/.exec(lastOn); if(m) return [+m[1], +m[2]]; }
+  if(typeof lastSeg === "number" && lastSeg >= 0) return [lastSeg, 0];
+  return null;
+}
+function syncNormalBtn(){
+  const file = hasOriginalTrack(curJob || job);
+  const on = !!normalPlay;
+  if($("normalPlay")){ $("normalPlay").disabled = !file; $("normalPlay").classList.toggle("on", on); }
+  if($("backStudy")) $("backStudy").classList.toggle("hidden", !on);
+  if($("normalNote")) $("normalNote").textContent = on
+    ? "Playing the original at 100%. Use Back to study, or click a speed or mode, to return."
+    : "Play the original song at 100%, with no slowing or reading. The lyrics stay in sync.";
+}
+function leaveNormal(){
+  if(!normalPlay) return;
+  if(!resumeWord) resumeWord = currentWordIndex();
+  normalPlay = false;
+  if($("remixRow")) $("remixRow").classList.toggle("hidden", remixHiddenBeforeNormal);
+  syncNormalBtn();
+}
+function playNormal(){
+  const j = curJob || job;
+  const file = hasOriginalTrack(j);
+  if(!j || !file) return;
+  const wr = currentWordIndex();
+  const a = $("main"), wasPlaying = !a.paused;
+  renderSeq++; clearTimeout(renderTimer); setPending(null);
+  remixHiddenBeforeNormal = $("remixRow").classList.contains("hidden");
+  $("remixRow").classList.add("hidden");
+  normalPlay = true; syncNormalBtn();
+  loop = null; stopAt = null;
+  if(hasLyrics(j)) showLyrics(j.id, j, j.segments);
+  const what = file === "mix.mp3" ? "original song" : "original vocals";
+  setMain(f(j.id, file, 0, j.forward_version || j.created), {speed:100, what});
+  $("mainTitle").textContent = "▶ Normal speed · " + what;
+  $("dls").innerHTML = `<a class="btn" href="${f(j.id, file, 1)}">Download the original (${file === "mix.mp3" ? "song" : "vocals"})</a>`;
+  $("studioInfo").textContent = "Original track at 100% (no slowing, no reading, no voice-forward). Karaoke uses the original timings.";
+  a.onloadedmetadata = () => {
+    if(wr){ const w = (((j.segments || [])[wr[0]] || {}).words || [])[wr[1]]; if(w) a.currentTime = Math.max(0, w.s - 0.06); }
+    a.play(); a.onloadedmetadata = null;
+  };
+  if(a.readyState >= 1){ if(wr){ const w = (((j.segments || [])[wr[0]] || {}).words || [])[wr[1]]; if(w) a.currentTime = Math.max(0, w.s - 0.06); } a.play(); }
+}
+$("normalPlay").onclick = () => { if(normalPlay) return; playNormal(); };
+$("backStudy").onclick = () => { if(!normalPlay) return; leaveNormal(); render(true); };
+syncNormalBtn();
+
+// karaoke: current line centred, current word lit, auto-scroll (paused for 3 s after you scroll by hand)
+let lastOn = null, lastSeg = -2, userScroll = 0, needCentre = false;
+["wheel","touchmove"].forEach(ev => $("lyrics").addEventListener(ev, () => userScroll = Date.now(), {passive:true}));
+$("lyrics").addEventListener("mousedown", e => { if(e.target === $("lyrics")) userScroll = Date.now(); });  // scrollbar drag
+function centre(el){
+  const box = $("lyrics");
+  const top = el.offsetTop - box.clientHeight/2 + el.offsetHeight/2;
+  box.scrollTo({top, behavior: Math.abs(top - box.scrollTop) > box.clientHeight ? "auto" : "smooth"});  // jump on big seeks
+}
+function frame(){
+  const a = $("main"), t = a.currentTime;
+  if(!a.paused){
+    if(stopAt !== null && t >= stopAt){ a.pause(); stopAt = null; }
+    if(loop && t >= loop.b){ a.currentTime = loop.a; }
+  }
+  // current line = the last one that has started (stays lit through short gaps)
+  let cur = -1;
+  for(let i = 0; i < segs.length; i++){ if(segs[i].start - 0.25 <= t) cur = i; else break; }
+  if(cur >= 0 && t > segs[cur].end + 2.5 && !(segs[cur+1] && segs[cur+1].start - t < 1.0)) cur = -1;  // long instrumental break
+  if(cur !== lastSeg){
+    segs.forEach((s,i) => { const e = $("seg"+i); if(e){ e.classList.toggle("active", i === cur); e.classList.toggle("past", cur >= 0 && i < cur); } });
+    document.querySelectorAll(".w.sung").forEach(e => { if(!e.id.startsWith(`w${cur}_`)) e.classList.remove("sung"); });
+    lastSeg = cur; needCentre = true;
+  }
+  if(needCentre && Date.now() - userScroll > 3000){  // wait until a manual scroll has settled
+    const el = lastSeg >= 0 ? $("seg"+lastSeg) : (segs.length && t < segs[0].start ? $("seg0") : null);
+    if(el) centre(el);
+    needCentre = false;
+  }
+  let on = null;
+  if(cur >= 0){
+    const ws = segs[cur].words || [];
+    ws.forEach((w,k) => { const e = $(`w${cur}_${k}`); if(e) e.classList.toggle("sung", t >= w.e); if(t >= w.s && t < w.e) on = `w${cur}_${k}`; });
+  }
+  if(on !== lastOn){ if(lastOn && $(lastOn)) $(lastOn).classList.remove("on"); if(on && $(on)) $(on).classList.add("on"); lastOn = on; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// lyrics panel tools
+let kfs = +(localStorage.getItem("kfs") || 26);
+function setFs(v){ kfs = Math.max(14, Math.min(64, v)); $("lyricsCard").style.setProperty("--kfs", kfs + "px"); localStorage.setItem("kfs", kfs); lastSeg = -2; }
+setFs(kfs);
+$("kSmall").onclick = () => setFs(kfs - 3);
+$("kBig").onclick = () => setFs(kfs + 3);
+$("kPlay").onclick = () => { const a = $("main"); a.paused ? a.play() : a.pause(); };
+$("kFull").onclick = () => { const c = $("lyricsCard");
+  if(document.fullscreenElement) document.exitFullscreen(); else if(c.requestFullscreen) c.requestFullscreen(); };
+document.addEventListener("fullscreenchange", () => { lastSeg = -2; });
+document.addEventListener("keydown", e => { if(e.code === "Space" && document.fullscreenElement){ e.preventDefault(); $("kPlay").click(); } });
+$("kEdit").onclick = async () => {
+  if(!job) return;
+  const r = await fetch("/api/lyrics/" + job.id); const j = await r.json();
+  $("lyrEdit").value = j.text || ""; $("lyrMsg").textContent = "";
+  $("editBox").classList.remove("hidden"); $("lyrics").classList.add("hidden");
+};
+$("lyrCancel").onclick = () => { $("editBox").classList.add("hidden"); $("lyrics").classList.remove("hidden"); lastSeg = -2; };
+$("lyrSave").onclick = async () => {
+  $("lyrSave").disabled = true; $("lyrMsg").innerHTML = '<span class="busy">⏳ Re-timing the words against the voice…</span>';
+  try {
+    const r = await fetch("/api/lyrics/" + job.id, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({text: $("lyrEdit").value})});
+    const j = await r.json(); if(!r.ok) throw new Error(j.error || r.statusText);
+    job.segments = j.segments; job.lyrics_edited = true; if(curJob) { curJob.segments = j.segments; curJob.lyrics_edited = true; }
+    $("editBox").classList.add("hidden"); $("lyrics").classList.remove("hidden");
+    if(curJob && studioRendered) render(true); else showLyrics(job.id, job, j.segments);
+    $("studioInfo").textContent = `Lyrics saved · ${j.aligned_lines}/${j.lines} lines re-timed (${j.method})`;
+  } catch(e){ $("lyrMsg").innerHTML = `<span class="err">Save failed: ${e.message}</span>`; }
+  $("lyrSave").disabled = false;
+};
+
+// ---------------- speed & style (renders from the saved files, never re-separates)
+let studioRendered = false;
+function hasStems(j){ return (j.outputs || []).includes("vocals"); }
+function hasLyrics(j){ return !!(j.segments && j.segments.length); }
+function sourceOk(v, stems){ return v === "mix" || stems; }
+// What each mode slows, so 100% and 75% are the same sound: Voice forward / Film -> their voice-forward
+// mix, Instrumental -> the music, Slow whole song -> the song (voice a little forward when separated).
+function defaultSource(j){
+  const stems = hasStems(j);
+  if(!stems) return "mix";
+  if(j.mode === "voice_forward" || j.mode === "dialogue") return "forward";
+  if(j.mode === "instrumental") return "instrumental";
+  return (j.opts && j.opts.separate === false) ? "mix" : "poem";
+}
+function initStudio(j){
+  curJob = j; job = j;
+  const stems = hasStems(j), lyr = hasLyrics(j);
+  document.querySelectorAll("#kinds .stem").forEach(b => b.classList.toggle("hidden", !stems || (b.dataset.k !== "slow" && !lyr)));
+  [...$("source").options].forEach(o => o.disabled = !sourceOk(o.value, stems));
+  $("source").value = defaultSource(j);
+  $("fwdNote").textContent = stems ? "" : "This song was not separated, so only the original song can be slowed.";
+  // Vocals only -> slow the voice; Spoken -> the reading view; every other mode -> the whole track
+  studio = j.mode === "spoken" && lyr ? {kind:"spoken", speed:75} : j.mode === "whole" ? {kind:"whole", speed:75}
+         : j.mode === "vocals" && stems ? {kind:"slow", speed:100} : {kind:"whole", speed:100};
+  if(j.initial_render && j.initial_render.params){
+    const ip = j.initial_render.params;
+    studio.kind = ip.kind; studio.speed = Math.round(ip.speed*100);
+    if(ip.kind === "whole" && ip.source && sourceOk(ip.source, stems)) $("source").value = ip.source;
+  }
+  const restored = restoreStudio(j.id, stems, lyr);
+  syncControls();
+  $("studio").classList.remove("hidden");
+  studioRendered = false;
+  normalPlay = false; syncNormalBtn();
+  // Always ask the server for the version the controls show (instant when it is cached on disk),
+  // so what plays always matches the speed on screen, also for songs saved by an older version.
+  const showsTrack = studio.kind === "whole" && studio.speed === 100 && $("source").value === defaultSource(j) && !["whole","spoken"].includes(j.mode);
+  if(restored || !showsTrack) render(true);
+}
+function syncControls(){
+  document.querySelectorAll("#kinds button").forEach(b => b.classList.toggle("on", b.dataset.k === studio.kind));
+  document.querySelectorAll("#presets button").forEach(b => b.classList.toggle("on", +b.dataset.v === studio.speed));
+  $("speed").value = studio.speed; $("speedVal").textContent = studio.speed + "%";
+  $("spokenCtl").classList.toggle("hidden", !["words","spoken"].includes(studio.kind));
+  $("readCtl").classList.toggle("hidden", studio.kind !== "read");
+  $("wholeCtl").classList.toggle("hidden", studio.kind !== "whole");
+  $("spokenOnly").classList.toggle("hidden", studio.kind !== "spoken");
+}
+function params(){
+  return {kind: studio.kind, speed: studio.speed/100, gap_ms: +$("gap").value, pause_ms: +$("pause").value,
+          intonation: +$("inton").value/100, bed: $("bed").checked, gender: $("gender").value, read_only: $("readOnly").checked,
+          dictation: $("dictation").checked, liaison: $("liaison").checked, slow_voice: $("slowVoice").checked && !$("dictation").checked && !$("pacing").value,
+          pacing: $("pacing").value || undefined, source: $("source").value, voice_engine: $("voiceEngine").value};
+}
+function render(now){
+  if(normalPlay) leaveNormal();
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(async () => {
+    if(!curJob) return;
+    saveStudio();
+    const seq = ++renderSeq; const forJob = curJob.id;
+    $("studioInfo").innerHTML = studio.kind === "whole"
+      ? '<span class="busy">⏳ Slowing the whole song (about a minute for a 4-minute song the first time; instant afterwards)…</span>'
+      : '<span class="busy">⏳ Rendering from the saved voice (no re-separation)…</span>';
+    setPending({speed: studio.speed});
+    try {
+      const r = await fetch("/api/render/" + curJob.id, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(params())});
+      const j = await r.json(); if(!r.ok) throw new Error(j.error || r.statusText);
+      if(seq === renderSeq && curJob && curJob.id === forJob){ setPending(null); applyRender(j); }
+    } catch(e){ if(seq === renderSeq){ setPending(null); $("studioInfo").innerHTML = `<span class="err">Render failed: ${e.message}</span>`; } }
+  }, now ? 0 : 450);
+}
+function applyRender(r){
+  studioRendered = true;
+  const a = $("main"), wasPlaying = !a.paused, frac = a.duration ? a.currentTime / a.duration : 0;
+  loop = null; stopAt = null;
+  const p0 = r.params;
+  const SRC_TXT = {mix:"original song", poem:"song, voice a little forward", forward:"voice forward mix", instrumental:"instrumental"};
+  const what = p0.kind === "whole" ? "whole track: " + (SRC_TXT[r.source || p0.source] || "song")
+             : ({slow:"vocals only", words:"word-separated vocals", spoken:"spoken / reading", read:"read, then sung"}[p0.kind] || p0.kind);
+  setMain(f(curJob.id, r.file, 0, r.file + "-" + (r.rendered_at || "")), {speed: Math.round(p0.speed*100), what});
+  a.onloadedmetadata = () => {
+    if(startT){ a.currentTime = Math.min(startT, a.duration || startT); startT = 0; }
+    else if(resumeWord){ const [i,k] = resumeWord; resumeWord = null;
+      const w = (((r.segments || [])[i] || {}).words || [])[k];
+      if(w) a.currentTime = Math.max(0, w.s - 0.06);
+      else if(frac && a.duration) a.currentTime = frac * a.duration; }
+    else if(frac && a.duration) a.currentTime = frac * a.duration;
+    if(wasPlaying) a.play(); a.onloadedmetadata = null; };
+  const p = r.params, isSp = p.kind === "spoken";
+  const title = {whole:"🐢 Whole song" + ({poem:" (voice a little forward)", forward:" (voice forward mix)", instrumental:" (instrumental)"}[r.source] || ""), spoken:"📖 Spoken / Reading", words:"🔤 Word-separated",
+                 read:"🗣️ Read, then sung", slow:"🎙️ Vocals only"}[p.kind] || "🎙️ Vocals only";
+  $("mainTitle").textContent = r.pacing ? `${title} · ${r.pacing_label} pacing` : `${title} · ${Math.round(p.speed*100)}%`;
+  const ll = r.lossless;
+  $("dls").innerHTML = `<a class="btn" href="${f(curJob.id, r.file, 1)}">Download this version (MP3 320 kbps)</a>` +
+    (ll ? `<a class="btn" href="${f(curJob.id, ll, 1)}">Lossless (${ll.endsWith(".flac") ? "FLAC" : "WAV"})</a>` : "") +
+    (hasStems(curJob) && ll !== "vocals.wav" ? `<a class="btn" href="${f(curJob.id, "vocals.wav", 1)}">Original vocal (WAV)</a>` : "");
+  if(hasLyrics(curJob)) showLyrics(curJob.id, curJob, r.segments); else { segs = []; $("lyricsCard").classList.add("hidden"); }
+  const sv = r.slow_voice ? "Reading voice: native rate " + r.native_rate + (r.voice_stretch < 1 ? ", then lengthened to " + r.voice_stretch + "× speed (" + (r.voice_stretcher || "") + ")" : ", no stretching") : null;
+  const bits = r.pacing ? ["Punctuation pacing: " + r.pacing_label + " after every word (no stretching)", "Word timing: " + r.word_timing] : r.dictation ? ["Dictation: words at natural speed, pauses added (no stretching)", "Word timing: " + r.word_timing] :
+               [r.stretcher && (p.speed < 1 || !["slow","whole"].includes(p.kind)) ? "Stretch: " + r.stretcher : null, "Timing: " + r.align_method];
+  if(p.kind === "read" && (r.voice_engine === "piper" || r.voice_engine_note)) bits.unshift(r.voice_engine_note || "Reading voice: offline Piper");
+  bits.push(...[sv,
+                isSp ? "Intonation: " + (r.intonation_engine || "off") : null, r.voice_forward_note,
+                r.duration ? "Length " + ts(r.duration) : null, r.cached ? "cached" : (r.render_seconds !== undefined ? `rendered in ${r.render_seconds}s` : null)]);
+  $("studioInfo").textContent = bits.filter(Boolean).join(" · ");
+}
+document.querySelectorAll("#kinds button").forEach(b => b.onclick = () => {
+  studio.kind = b.dataset.k;
+  if(!["slow","whole"].includes(studio.kind) && studio.speed === 100) studio.speed = studio.kind === "read" ? 85 : 75;
+  syncControls(); render(true); });
+document.querySelectorAll("#presets button").forEach(b => b.onclick = () => { studio.speed = +b.dataset.v; syncControls(); render(true); });
+$("speed").oninput = () => { studio.speed = +$("speed").value; syncControls(); };
+$("speed").onchange = () => render();
+[["gap"," ms"],["pause"," ms"],["inton","%"]].forEach(([k,u]) => {
+  $(k).oninput = () => $(k+"Val").textContent = $(k).value + u;
+  $(k).onchange = () => render();
+});
+function syncDictation(){
+  const pc = !!$("pacing").value;
+  if(pc){ $("readOnly").checked = true; $("dictation").checked = false; }  // pacing is reading only and replaces dictation
+  $("dictationRow").classList.toggle("hidden", pc); $("pacingNote").classList.toggle("hidden", !pc);
+  const d = $("dictation").checked;
+  if(d) $("readOnly").checked = true;  // dictation is a reading-only option
+  $("liaisonRow").classList.toggle("hidden", !d && !pc); $("dictSpeedNote").classList.toggle("hidden", !d); $("dictNote").classList.toggle("hidden", !d);
+  const sv = $("slowVoice").checked && !d && !pc;  // dictation / punctuation pacing have their own pacing
+  $("slowVoiceRow").classList.toggle("hidden", d || pc); $("slowNote").classList.toggle("hidden", !sv); $("slowSpeedNote").classList.toggle("hidden", !sv);
+}
+["bed","gender","readOnly","source","dictation","liaison","slowVoice","pacing","voiceEngine"].forEach(k => $(k).onchange = () => {
+  if(k === "readOnly" && !$("readOnly").checked){ $("dictation").checked = false; $("pacing").value = ""; }
+  if(["dictation","readOnly","slowVoice","pacing"].includes(k)) syncDictation();
+  render(true);
+});
+
+// ---------------- experimental Reading view (own player; does not drive #main)
+let rJob = null, rWords = [], rSpeakSeq = 0, rSpeedTimer = null, rDirty = false;
+function rSpeedVal(){ return (+$("rSpeed").value) / 100; }
+function rSpeedLabel(){
+  const x = rSpeedVal(), txt = x.toFixed(2) + "×";
+  $("rSpeedVal").textContent = txt;
+  $("rSpeedHint").textContent = x === 1
+    ? "1.00× — normal speed. Below 1 stretches the timeline (a word, or two words and the space between them, takes longer). Above 1 compresses it."
+    : (x < 1
+      ? txt + " — slower: the whole timeline is stretched, including the gaps between words."
+      : txt + " — faster: the whole timeline is compressed, including the gaps between words.");
+}
+function fillRVoice(data){
+  const sel = $("rVoice"); const prev = sel.value;
+  sel.innerHTML = "";
+  (data.voices || []).forEach(v => {
+    if(v.available === false) return;
+    const o = document.createElement("option");
+    o.value = v.id; o.textContent = v.label + (v.default ? " — default" : "");
+    sel.appendChild(o);
+  });
+  const saved = rJob ? LS.get("vl.reading." + rJob.id, {}) : {};
+  const want = saved.voice || prev || data.default;
+  if(want && [...sel.options].some(o => o.value === want)) sel.value = want;
+  else if(data.default && [...sel.options].some(o => o.value === data.default)) sel.value = data.default;
+}
+function paintRText(words, sil){
+  rWords = words || [];
+  const box = $("rText"); box.innerHTML = "";
+  box.classList.toggle("sil-off", !sil);
+  $("rLegend").classList.toggle("hidden", !sil);
+  rWords.forEach((w,i) => {
+    const sp = document.createElement("span"); sp.className = "w"; sp.id = "rw"+i;
+    const spans = sil && w.spans ? w.spans : [[w.w, "p"]];
+    spans.forEach(([txt, k]) => {
+      const el = document.createElement("span");
+      if(k === "s") el.className = "cs";
+      else if(k === "l") el.className = "cl";
+      el.textContent = txt;
+      sp.appendChild(el);
+      if(k === "l" && w.link){ const lk = document.createElement("span"); lk.className = "lk"; lk.textContent = "‿"; sp.appendChild(lk); }
+    });
+    if(w.ipa) sp.title = w.ipa;
+    sp.onclick = ev => {
+      ev.preventDefault();
+      const a = $("readAudio");
+      if(!isFinite(a.duration) || !a.src) return;
+      a.currentTime = Math.max(0, (w.s || 0) - 0.04);
+      if(a.paused) a.play();
+    };
+    box.appendChild(sp);
+    box.appendChild(document.createTextNode(" "));
+  });
+}
+function highlightR(){
+  const t = $("readAudio").currentTime;
+  let on = -1;
+  for(let i=0;i<rWords.length;i++){
+    if(t >= (rWords[i].s - 0.04) && t < (rWords[i].e + 0.06)) on = i;
+  }
+  rWords.forEach((_,i) => { const el = $("rw"+i); if(el) el.classList.toggle("on", i===on); });
+}
+async function initReading(j){
+  rJob = j;
+  $("readingCard").classList.remove("hidden");
+  rDirty = false; $("rMsg").textContent = "";
+  const saved = LS.get("vl.reading." + j.id, {});
+  if(saved.speed) $("rSpeed").value = saved.speed;
+  if(typeof saved.sil === "boolean") $("rSil").checked = saved.sil;
+  rSpeedLabel();
+  try {
+    const r = await fetch("/api/reading/" + j.id);
+    const d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+    $("rEdit").value = d.text || "";
+    fillRVoice(d.voices || {voices:[], default:""});
+    $("rInfo").textContent = d.edited ? "This reading text was edited and saved with the song." : "Built from the lyrics of this song. You can edit it.";
+    paintRText([], $("rSil").checked);
+  } catch(e){
+    $("rInfo").innerHTML = `<span class="err">Could not open the reading view: ${e.message}</span>`;
+  }
+}
+function saveRPrefs(){
+  if(!rJob) return;
+  LS.set("vl.reading." + rJob.id, {voice: $("rVoice").value, speed: $("rSpeed").value, sil: $("rSil").checked});
+}
+async function speakReading(autoplay){
+  if(!rJob) return;
+  saveRPrefs();
+  const seq = ++rSpeakSeq, text = $("rEdit").value;
+  $("rSpeak").disabled = true; $("rInfo").innerHTML = '<span class="busy">⏳ Preparing the reading (the first use of a voice downloads it once; later plays are cached)…</span>';
+  try {
+    const r = await fetch("/api/reading/" + rJob.id + "/speak", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text, voice: $("rVoice").value, speed: rSpeedVal()})});
+    const d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+    if(seq !== rSpeakSeq) return;
+    const a = $("readAudio");
+    const url = `/api/reading/${rJob.id}/file/${d.file}?v=${d.file}-${d.seconds||""}`;
+    a.src = url; a.load();
+    paintRText(d.words || [], $("rSil").checked);
+    const bits = [d.voice, (d.speed? d.speed.toFixed(2)+"×" : null), d.timing, d.stretcher,
+                  d.duration ? ("length " + d.duration.toFixed(1) + "s") : null,
+                  d.first_download ? "voice downloaded" : (d.cached ? "cached" : `rendered in ${d.seconds}s`)].filter(Boolean);
+    $("rInfo").textContent = bits.join(" · ");
+    if(d.message) $("rInfo").textContent += " — " + d.message;
+    if(autoplay){ a.oncanplay = () => { a.play(); a.oncanplay = null; }; }
+  } catch(e){
+    if(seq === rSpeakSeq) $("rInfo").innerHTML = `<span class="err">Reading failed: ${e.message}</span>`;
+  }
+  if(seq === rSpeakSeq) $("rSpeak").disabled = false;
+}
+$("rSpeak").onclick = () => speakReading(true);
+$("rPlay").onclick = () => {
+  const a = $("readAudio");
+  if(!a.src){ speakReading(true); return; }
+  if(a.paused) a.play(); else a.pause();
+};
+$("readAudio").addEventListener("play", () => { const m=$("main"); if(!m.paused) m.pause(); });
+$("main").addEventListener("play", () => { const a=$("readAudio"); if(!a.paused) a.pause(); });
+$("readAudio").addEventListener("timeupdate", highlightR);
+$("rSil").onchange = () => { saveRPrefs(); paintRText(rWords, $("rSil").checked); };
+$("rVoice").onchange = () => { saveRPrefs(); };
+$("rSpeed").oninput = rSpeedLabel;
+$("rSpeed").onchange = () => {
+  saveRPrefs(); rSpeedLabel();
+  clearTimeout(rSpeedTimer);
+  if($("readAudio").src) rSpeedTimer = setTimeout(() => speakReading(!$("readAudio").paused), 400);
+};
+$("rEdit").addEventListener("input", () => { rDirty = true; });
+$("rSave").onclick = async () => {
+  if(!rJob) return;
+  $("rSave").disabled = true; $("rMsg").textContent = "Saving…";
+  try {
+    const r = await fetch("/api/reading/" + rJob.id, {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text: $("rEdit").value})});
+    const d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+    $("rEdit").value = d.text; rDirty = false;
+    $("rMsg").innerHTML = '<span class="ok">Saved.</span>';
+  } catch(e){ $("rMsg").innerHTML = `<span class="err">${e.message}</span>`; }
+  $("rSave").disabled = false;
+};
+$("rRebuild").onclick = async () => {
+  if(!rJob) return;
+  if(rDirty && !confirm("Replace the text in the box with a fresh version from the song lyrics?")) return;
+  $("rRebuild").disabled = true; $("rMsg").textContent = "Rebuilding…";
+  try {
+    const r = await fetch("/api/reading/" + rJob.id + "/from-lyrics", {method:"POST"});
+    const d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+    $("rEdit").value = d.text || ""; rDirty = false;
+    $("rMsg").innerHTML = '<span class="ok">Rebuilt from the current lyrics.</span>';
+    paintRText([], $("rSil").checked);
+  } catch(e){ $("rMsg").innerHTML = `<span class="err">${e.message}</span>`; }
+  $("rRebuild").disabled = false;
+};
+</script>
+<script>
+// ---------------- word translation (opt-in; Translation: off = the lyrics window is exactly as before)
+// Gloss under each word.  Click the small translation (or Option/Alt-click the word, or long-press on touch)
+// for details; a plain click on the French word still plays from it and Shift-click still plays just that word.
+(() => {
+  const TRN = {en:"English", ar:"Arabic", sv:"Swedish"};
+  let trLang = "", trSeq = 0, trTimer = null, trData = null, trJobId = null, trFor = null, vocabN = 0;
+  const trJob = () => curJob || job;
+  const canTr = () => jobLang(trJob()) === "fr";
+  function linesNow(){ return segs.map(s => (s.words || []).map(w => w.w)); }
+  function status(html){ const el = $("trStatus"); el.innerHTML = html || ""; el.classList.toggle("hidden", !html); }
+  function unwrapAll(){
+    document.querySelectorAll("#lyrics .wg").forEach(g => { const w = g.querySelector(".w"); if(w) g.replaceWith(w); else g.remove(); });
+    $("lyrics").classList.remove("tr");
+  }
+  function paint(){
+    const box = $("lyrics");
+    if(!trLang || !trData){ unwrapAll(); return; }
+    box.classList.add("tr");
+    segs.forEach((s,i) => (s.words || []).forEach((w,k) => {
+      const el = $(`w${i}_${k}`); if(!el) return;
+      let g = el.parentElement && el.parentElement.classList.contains("wg") ? el.parentElement : null;
+      if(!g){ g = document.createElement("span"); g.className = "wg"; el.replaceWith(g); g.appendChild(el); }
+      let gl = g.querySelector(".gl");
+      if(!gl){ gl = document.createElement("span"); g.appendChild(gl);
+        gl.onclick = ev => { ev.stopPropagation(); openPop(i, k, g); };
+        gl.onmousedown = ev => ev.preventDefault(); }
+      const ln = trData[i], d = ln && ln.words && ln.words[k];
+      gl.className = "gl" + (d && !d.g ? " em" : "") + (d && d.g && !d.c ? " nc" : "");
+      gl.textContent = d ? d.g : "…";
+      if(trLang === "ar"){ gl.setAttribute("dir", "rtl"); gl.setAttribute("lang", "ar"); } else { gl.removeAttribute("dir"); gl.setAttribute("lang", trLang); }
+      gl.title = d ? (d.c ? "Meaning in this line — click for details" : "Dictionary meaning (not matched in this line) — click for details") : "Translating…";
+    }));
+    lastSeg = -2;  // re-centre the current line (rows got taller)
+  }
+  async function fetchTr(){
+    clearTimeout(trTimer);
+    const j = trJob(); if(!trLang || !j || !segs.length){ paint(); status(""); return; }
+    const seq = ++trSeq, id = j.id;
+    try {
+      const r = await fetch("/api/translate/" + id, {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({lang: trLang, lines: linesNow()})});
+      const d = await r.json(); if(seq !== trSeq) return;
+      if(d.lines){ trData = d.lines; trJobId = id; paint(); }
+      if(d.state === "ready"){ status(""); return; }
+      if(d.state === "error"){ status(`<span class="err">${esc(d.msg || d.error || "Translation failed")}</span>`); return; }
+      const pct = d.pct !== undefined ? ` <progress max="100" value="${d.pct}" style="width:140px;vertical-align:middle"></progress>` : "";
+      status(`<span class="busy">⏳ ${esc(d.msg || "Working…")}</span>${pct}`);
+      trTimer = setTimeout(fetchTr, d.state === "working" ? 1200 : 1500);
+    } catch(e){ if(seq === trSeq){ status(`<span class="err">${esc(e.message)}</span>`); trTimer = setTimeout(fetchTr, 4000); } }
+  }
+  function apply(){
+    closePop();
+    const ok = canTr();
+    $("kTr").disabled = !ok; $("kTrLbl").classList.toggle("dis", !ok);
+    $("kTrLbl").title = ok ? "Word-by-word translation under each word (click the small translation, or Option/Alt-click a word, for details)"
+                           : "Translation: French songs only for now";
+    const want = ok ? LS.get("vl.trLang", "") : "";
+    trLang = TRN[want] ? want : ""; $("kTr").value = trLang;
+    $("kVocab").classList.toggle("hidden", !trLang && !vocabN);
+    const key = (trJob() || {}).id + "|" + trLang + "|" + JSON.stringify(linesNow());
+    if(!trLang){ trData = null; trSeq++; clearTimeout(trTimer); status(""); unwrapAll(); return; }
+    if(key !== trFor){ trData = null; trFor = key; }
+    paint(); fetchTr();
+  }
+  $("kTr").onchange = () => { LS.set("vl.trLang", $("kTr").value); trFor = null; apply(); };
+  // every lyrics (re)draw (new song, speed change, edited lyrics) re-applies the glosses
+  const show0 = showLyrics;
+  showLyrics = function(){ const r = show0.apply(this, arguments); try { apply(); } catch(e){ console.error(e); } return r; };
+
+  // ---- details popover
+  function closePop(){ const p = $("trPop"); if(p) p.remove(); }
+  function itemHtml(it, rtl){
+    const dir = rtl ? ' dir="rtl" lang="ar"' : "";
+    const head = `<b>${esc(it.t)}</b>` + (it.lemma && it.lemma.toLowerCase() !== it.t.toLowerCase().replace(/^-/, "") ? ` → <b>${esc(it.lemma)}</b>` : "")
+               + (it.pos ? ` · ${esc(it.pos)}` : "") + (it.morph ? ` <span class="mut">(${esc(it.morph)})</span>` : "");
+    let h = `<div class="pi"><div>${head}</div>`;
+    h += `<div>In this line: <span class="ctx"${dir}>${esc(it.g || "—")}</span>${it.c ? "" : ' <span class="mut">(dictionary meaning; not matched in this line)</span>'}</div>`;
+    if(it.alts && it.alts.length) h += `<div>Other meanings: <span${dir}>${it.alts.map(esc).join(rtl ? "، " : ", ")}</span></div>`;
+    if(trLang !== "en" && it.en) h += `<div class="mut">English: ${esc(it.en)}${it.alts_en && it.alts_en.length ? " — also " + it.alts_en.map(esc).join(", ") : ""}</div>`;
+    if(it.x) h += `<div>Expression: <b>${esc(it.x.text)}</b> = <span${trLang === "ar" ? dir : ""}>${esc(it.x[trLang] || it.x.en)}</span></div>`;
+    return h + "</div>";
+  }
+  async function openPop(i, k, anchor){
+    closePop();
+    const j = trJob(); if(!j || !trLang) return;
+    const pop = document.createElement("div"); pop.id = "trPop"; pop.innerHTML = '<div class="mut">Looking it up…</div>';
+    pop.onclick = ev => ev.stopPropagation(); pop.onmousedown = ev => ev.stopPropagation();
+    $("lyricsCard").appendChild(pop); place(pop, anchor);
+    const lang = trLang, words = (segs[i].words || []).map(w => w.w);
+    let d;
+    try {
+      const r = await fetch(`/api/translate/${j.id}/word`, {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({lang, words, k})});
+      d = await r.json(); if(!r.ok) throw new Error(d.error || r.statusText);
+    } catch(e){ pop.innerHTML = `<button class="x">×</button><div class="err">${esc(e.message)}</div>`; pop.querySelector(".x").onclick = closePop; return; }
+    if(!document.body.contains(pop)) return;
+    const rtl = lang === "ar", dir = rtl ? ' dir="rtl" lang="ar"' : "";
+    let h = `<button class="x" title="Close (Esc)">×</button><div class="pw">${esc(d.word)}</div>`;
+    h += (d.items || []).map(it => itemHtml(it, rtl)).join("") || '<div class="mut">No word here.</div>';
+    h += `<div class="pi"><div class="mut">Whole line (${TRN[lang]}):</div><div${dir}>${esc(d.tr || "")}</div>`;
+    if(lang !== "en") h += `<div class="mut" style="margin-top:3px">English: ${esc(d.en || "")}</div>`;
+    h += `</div><div class="row2"><button id="popSave">☆ Save word</button><span id="popMsg" class="mut"></span></div>`;
+    pop.innerHTML = h; place(pop, anchor);
+    pop.querySelector(".x").onclick = closePop;
+    const main = (d.items || []).find(it => !/^(article|determiner|negation|preposition|conjunction|helper verb)$/.test(it.pos)) || (d.items || [])[0] || {};
+    $("popSave").onclick = async () => {
+      $("popSave").disabled = true;
+      const lemma = (d.items || []).map(it => it.lemma).filter(Boolean).join(" + ");
+      const meaning = (d.items || []).map(it => it.g).filter(Boolean).join(" · ");
+      try {
+        const r = await fetch("/api/vocab", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+          word: d.word, lemma, pos: main.pos || "", meaning, lang, meaning_en: (d.items || []).map(it => it.en).filter(Boolean).join(" · "),
+          line: d.line, line_tr: d.tr, song: (j.filename || ""), job: j.id})});
+        const x = await r.json(); if(!r.ok) throw new Error(x.error || r.statusText);
+        vocabN = x.count; $("kVocabN").textContent = vocabN ? `(${vocabN})` : "";
+        $("popMsg").innerHTML = x.dup ? "Already in your list." : '<span class="ok">Saved ✓</span>';
+        if(!$("vocabBox").classList.contains("hidden")) loadVocab();
+      } catch(e){ $("popMsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; $("popSave").disabled = false; }
+    };
+  }
+  function place(pop, anchor){
+    const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let x = Math.min(window.innerWidth - pw - 8, Math.max(8, r.left + r.width/2 - pw/2));
+    let y = r.bottom + 6; if(y + ph > window.innerHeight - 8) y = Math.max(8, r.top - ph - 6);
+    pop.style.left = x + "px"; pop.style.top = y + "px";
+  }
+  document.addEventListener("click", closePop);
+  document.addEventListener("keydown", e => { if(e.key === "Escape") closePop(); });
+  $("lyrics").addEventListener("scroll", () => { const p = $("trPop"); if(p && !p.matches(":hover")) closePop(); }, {passive:true});
+  // Option/Alt-click a word = details (capture phase: the word's own click-to-play does not run)
+  $("lyrics").addEventListener("click", ev => {
+    if(!ev.altKey || !trLang) return;
+    const w = ev.target.closest(".w"); if(!w) return;
+    const m = /^w(\d+)_(\d+)$/.exec(w.id); if(!m) return;
+    ev.stopPropagation(); ev.preventDefault(); openPop(+m[1], +m[2], w.parentElement.classList.contains("wg") ? w.parentElement : w);
+  }, true);
+  // long-press on touch screens
+  let lp = null;
+  $("lyrics").addEventListener("touchstart", ev => {
+    if(!trLang) return; const w = ev.target.closest(".w"); if(!w) return;
+    const m = /^w(\d+)_(\d+)$/.exec(w.id); if(!m) return;
+    lp = setTimeout(() => { lp = "fired"; openPop(+m[1], +m[2], w.parentElement); }, 550);
+  }, {passive:true});
+  ["touchend","touchmove","touchcancel"].forEach(t => $("lyrics").addEventListener(t, ev => {
+    if(lp === "fired" && t === "touchend"){ ev.preventDefault(); ev.stopPropagation(); } clearTimeout(lp); lp = null; }, {capture:true}));
+
+  // ---- vocabulary list
+  async function loadVocab(){
+    try {
+      const r = await fetch("/api/vocab"); const d = await r.json(); const items = d.items || [];
+      vocabN = items.length; $("kVocabN").textContent = vocabN ? `(${vocabN})` : "";
+      if(!items.length){ $("vList").innerHTML = "No saved words yet. Click a small translation under a word, then ☆ Save word."; return; }
+      $("vList").innerHTML = `<table><tr><th>Word</th><th>Base form</th><th>Meaning</th><th>Line</th><th></th></tr>` +
+        items.slice().reverse().map(x => `<tr><td><b>${esc(x.word)}</b><div class="mut">${esc(x.pos || "")}</div></td><td>${esc(x.lemma || "")}</td>` +
+          `<td><span${x.lang === "ar" ? ' dir="rtl" lang="ar"' : ""}>${esc(x.meaning || "")}</span>${x.lang !== "en" && x.meaning_en ? `<div class="mut">${esc(x.meaning_en)}</div>` : ""}</td>` +
+          `<td class="ln">${esc(x.line || "")}<div${x.lang === "ar" ? ' dir="rtl" lang="ar"' : ""}>${esc(x.line_tr || "")}</div><div>${esc(x.song || "")}</div></td>` +
+          `<td><button class="del" data-id="${esc(x.id || "")}" title="Remove">×</button></td></tr>`).join("") + "</table>";
+      $("vList").querySelectorAll("button.del").forEach(b => b.onclick = async () => {
+        await fetch("/api/vocab/" + b.dataset.id, {method:"DELETE"}); loadVocab(); });
+    } catch(e){ $("vList").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  }
+  $("kVocab").onclick = () => { const b = $("vocabBox"); b.classList.toggle("hidden"); if(!b.classList.contains("hidden")) loadVocab(); };
+  $("vClose").onclick = () => $("vocabBox").classList.add("hidden");
+  fetch("/api/vocab").then(r => r.json()).then(d => { vocabN = (d.items || []).length; $("kVocabN").textContent = vocabN ? `(${vocabN})` : "";
+    if(vocabN) $("kVocab").classList.remove("hidden"); }).catch(() => {});
+})();
+</script>
+</body>
+</html>

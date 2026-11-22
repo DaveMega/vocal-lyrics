@@ -1,0 +1,31 @@
+# Python 3.10+ and ffmpeg on PATH are also required (see README).
+# Optional system tool for the best slow-down quality:  brew install rubberband  (Linux: apt install rubberband-cli)
+# Core web server
+flask>=3.0
+# Stem separation (Demucs, htdemucs model). The PyPI torch wheel for macOS arm64
+# includes Apple-GPU (MPS) support; on Windows/Linux install the CUDA build first for NVIDIA.
+# torchaudio also provides the wav2vec2 models used for word/letter alignment.
+torch>=2.1,<2.9
+torchaudio>=2.1,<2.9
+demucs==4.0.1
+soundfile>=0.12
+numpy
+# Transcription (default everywhere; CPU int8 or NVIDIA CUDA)
+faster-whisper>=1.0
+# Vocal study: speech-like intonation (Praat PSOLA) and the WSOLA fallback stretcher
+praat-parselmouth>=0.4
+audiotsm>=0.1.2
+# "Read, then sung": free Microsoft neural voices (online; only lyric text is sent)
+edge-tts>=7.0
+# "Show silent letters" for English: CMU pronouncing dictionary (pure Python, ~4 MB; French/Spanish/Italian need nothing)
+cmudict>=1.0
+# Optional extras (not required):
+#   pyworld        - WORLD vocoder, alternative intonation engine (needs a C++ compiler on some systems)
+# Apple Silicon extra (mlx-whisper on the Apple GPU) lives in requirements-mac.txt;
+# run.sh installs it automatically on macOS arm64.
+
+# Experimental Reading view: fully offline TTS (voice models download on first Play, into models/tts/)
+piper-tts[alignment]>=1.8
+kokoro-onnx>=0.6
+
+# Word-by-word translation (optional): see requirements-translate.txt (run.sh installs it separately, failure-safe)
