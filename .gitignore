@@ -38,3 +38,22 @@ node_modules/
 
 # pronunciation audit reference data (downloaded, own licences)
 tools/pron_audit/ref/
+
+# extra safety for the public repo
+*.zip
+*.tar
+*.tar.gz
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.onnx.json
+*.safetensors
+*.bin
+*.npz
+*.srt
+*.lrc
+.cache/
+.pytest_cache/
+*.log
+.env

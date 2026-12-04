@@ -1,6 +1,18 @@
 # 🎤 Vocal & Lyrics Extractor (runs on your own computer)
 
-Upload a song or a film's audio in your browser, pick a mode, pick a language, and press play.
+A local, Mac-first app for **learning French (and English, Italian, Spanish) through songs**. Upload a song or a film's audio in your browser, pick a mode, pick a language, and press play: it separates the voice (Demucs), transcribes time-synced lyrics (Whisper), slows the song down without changing pitch, reads lines aloud before they are sung, marks silent letters and liaisons, and translates word by word.
+
+**Quick start (Mac, Apple Silicon):**
+
+```bash
+brew install python@3.11 ffmpeg rubberband
+git clone https://github.com/DaveMega/vocal-lyrics.git
+cd vocal-lyrics
+./run.sh            # first run sets up .venv, then opens http://localhost:5050
+```
+
+No songs, lyrics or model weights are included in this repository: you bring your own audio, and models are
+downloaded on first run (or once with `./scripts/prepare_offline.sh` for offline use).
 
 | Mode | What you get |
 |---|---|
@@ -55,9 +67,10 @@ From then on the app keeps all its models inside the folder.
    ```bash
    brew install python@3.11 ffmpeg rubberband
    ```
-3. **Unzip** `vocal-lyrics.zip`. Double-clicking it in Finder works. Then go to the folder in Terminal:
+3. **Get the code** and go to the folder in Terminal:
    ```bash
-   cd ~/Downloads/vocal-lyrics
+   git clone https://github.com/DaveMega/vocal-lyrics.git
+   cd vocal-lyrics
    ```
 4. **Run it:**
    ```bash
